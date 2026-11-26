@@ -409,7 +409,7 @@ struct WhatsNewList: View {
                         }
                     }
                     // a smaller inset lines the dates up under the section heading and widens the titles
-                    .selectableRow(e.titleId, selection: $model.selectedTitleID, inset: 0)
+                    .selectableRow(e.titleId, selection: $model.selectedTitleID, inset: -10)
                 }
             }
         }
