@@ -33,14 +33,43 @@ extension Database {
                       [.of(t.tmdbId), .text(t.mediaType.rawValue)]).compactMap { $0.int("provider_id") })
     }
 
-    func setStreamingSeen(_ t: Title, _ ids: Set<Int>) throws {
+    /// records which of your services a title is on now. services it left are dropped (so a return is
+    /// announced again); arrivals that were announced keep the day and service name, for What's New.
+    func setStreamingSeen(_ t: Title, _ ids: Set<Int>, arrivals: [Int: String] = [:], on day: String = "") throws {
+        let keep = ids.union([baselineMarker])
         try transaction {
-            try execute("delete from streaming_seen where tmdb_id = ? and media_type = ?", [.of(t.tmdbId), .text(t.mediaType.rawValue)])
-            for id in ids.union([baselineMarker]) {
-                try execute("insert into streaming_seen (tmdb_id, media_type, provider_id) values (?, ?, ?)",
-                            [.of(t.tmdbId), .text(t.mediaType.rawValue), .of(id)])
+            let current = try streamingSeen(t)
+            for gone in current.subtracting(keep) {
+                try execute("delete from streaming_seen where tmdb_id = ? and media_type = ? and provider_id = ?",
+                            [.of(t.tmdbId), .text(t.mediaType.rawValue), .of(gone)])
+            }
+            for id in keep.subtracting(current) {
+                let name = arrivals[id]
+                try execute("""
+                    insert into streaming_seen (tmdb_id, media_type, provider_id, announced_on, provider_name)
+                    values (?, ?, ?, ?, ?)
+                    """, [.of(t.tmdbId), .text(t.mediaType.rawValue), .of(id), .of(name == nil ? nil : day), .of(name)])
             }
         }
+    }
+
+    /// announced arrivals on or after a day: (tmdb id, media type, service, day)
+    public func streamingArrivals(since day: String) throws -> [(tmdbId: Int, mediaType: MediaType, service: String, day: String)] {
+        try query("""
+            select tmdb_id, media_type, provider_name, announced_on from streaming_seen
+            where announced_on is not null and announced_on >= ? order by announced_on desc
+            """, [.text(day)]).compactMap { r in
+            guard let id = r.int("tmdb_id"), let type = r.string("media_type").flatMap(MediaType.init(rawValue:)),
+                  let name = r.string("provider_name"), let d = r.string("announced_on") else { return nil }
+            return (id, type, name, d)
+        }
+    }
+
+    /// columns added after the table first shipped
+    func migrateStreaming() throws {
+        let cols = try query("pragma table_info(streaming_seen)").compactMap { $0.string("name") }
+        if !cols.contains("announced_on") { try exec("alter table streaming_seen add column announced_on text;") }
+        if !cols.contains("provider_name") { try exec("alter table streaming_seen add column provider_name text;") }
     }
 }
 
@@ -67,15 +96,19 @@ extension WatchlistService {
             let offers = (info?.included ?? []).filter { mine.contains($0.providerId) }
             let now = Set(offers.map(\.providerId))
             let seen = (try? db.streamingSeen(t)) ?? []
+            var arrivals: [Int: String] = [:]
             if seen.contains(baselineMarker) {
                 let arrived = now.subtracting(seen).intersection(baselined)
                 if !arrived.isEmpty {
                     var names: [String] = []
-                    for p in offers where arrived.contains(p.providerId) && !names.contains(p.providerName) { names.append(p.providerName) }
+                    for p in offers where arrived.contains(p.providerId) {
+                        arrivals[p.providerId] = p.providerName
+                        if !names.contains(p.providerName) { names.append(p.providerName) }
+                    }
                     updates.append(StreamingUpdate(title: t, services: names))
                 }
             }
-            try? db.setStreamingSeen(t, now)
+            try? db.setStreamingSeen(t, now, arrivals: arrivals, on: today)
         }
         try? db.setMeta("streaming_services", mine.sorted().map(String.init).joined(separator: ","))
         return updates

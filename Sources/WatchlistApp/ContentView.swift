@@ -352,42 +352,34 @@ struct WhatsNewList: View {
     var body: some View {
         @Bindable var model = model
         List {
-            if let r = model.report {
-                Section("Released Since Last Check") {
-                    if r.releasedMovies.isEmpty {
-                        Text("No new releases").foregroundStyle(.secondary)
-                    }
-                    ForEach(r.releasedMovies, id: \.id) { t in
-                        TitleRow(title: current(t), detail: "Released \(DateText.pretty(t.regionReleaseDate))")
-                            .selectableRow(t.id, selection: $model.selectedTitleID)
-                    }
+            Section("Released, Last 30 Days") {
+                if model.recent.releases.isEmpty {
+                    Text("No releases").foregroundStyle(.secondary)
                 }
-                if !model.config.myServices.isEmpty {
-                    Section("Now on Your Services") {
-                        if r.newlyStreaming.isEmpty {
-                            Text("Nothing new on your services").foregroundStyle(.secondary)
-                        }
-                        ForEach(r.newlyStreaming, id: \.title.id) { u in
-                            TitleRow(title: current(u.title), detail: "On " + ListFormatter.localizedString(byJoining: u.services))
-                                .selectableRow(u.title.id, selection: $model.selectedTitleID)
-                        }
-                    }
+                ForEach(model.recent.releases, id: \.title.id) { r in
+                    TitleRow(title: current(r.title), detail: "\(r.label == "Digital" ? "Digital" : "Released") \(shortDay(r.date))")
+                        .selectableRow(r.title.id, selection: $model.selectedTitleID)
                 }
-                Section("New Episodes") {
-                    if r.newEpisodeShows.isEmpty {
-                        Text("No new episodes").foregroundStyle(.secondary)
+            }
+            if !model.config.myServices.isEmpty {
+                Section("On Your Services, Last 30 Days") {
+                    if model.recent.streaming.isEmpty {
+                        Text("Nothing new on your services").foregroundStyle(.secondary)
                     }
-                    ForEach(r.newEpisodeShows, id: \.title.id) { u in
-                        TitleRow(title: current(u.title), detail: u.newlyAired.map(\.code).joined(separator: ", "))
+                    ForEach(model.recent.streaming, id: \.title.id) { u in
+                        TitleRow(title: current(u.title),
+                                 detail: "On \(ListFormatter.localizedString(byJoining: u.services)) since \(shortDay(u.date))")
                             .selectableRow(u.title.id, selection: $model.selectedTitleID)
                     }
                 }
-            } else {
-                Section {
-                    Button("Check Now") { Task { await model.check() } }
-                        .disabled(model.isChecking || model.titles.isEmpty)
-                } footer: {
-                    Text("Run a check to see new releases and episodes.")
+            }
+            Section("New Episodes, Last 30 Days") {
+                if model.recent.episodes.isEmpty {
+                    Text("No new episodes").foregroundStyle(.secondary)
+                }
+                ForEach(model.recent.episodes, id: \.title.id) { u in
+                    TitleRow(title: current(u.title), detail: episodeDetail(u))
+                        .selectableRow(u.title.id, selection: $model.selectedTitleID)
                 }
             }
             Section("Coming Up, Next 30 Days") {
@@ -415,6 +407,12 @@ struct WhatsNewList: View {
         }
         .scrollContentBackground(.hidden)
         .task(id: model.titles.count) { await model.loadCalendar() }
+    }
+
+    /// "S02E10 · Nov 22" for one episode, "3 episodes · latest Nov 22" for more
+    private func episodeDetail(_ u: RecentEpisodes) -> String {
+        if u.episodes.count == 1 { return "\(u.episodes[0].code) \u{00B7} \(shortDay(u.latest))" }
+        return "\(u.episodes.count) episodes \u{00B7} latest \(shortDay(u.latest))"
     }
 
     /// prefer the live row so badges reflect episodes watched since the check

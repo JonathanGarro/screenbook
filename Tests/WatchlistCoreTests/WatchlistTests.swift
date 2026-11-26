@@ -1342,6 +1342,10 @@ func makeService(_ mock: MockTransport, _ clock: Clock, config: AppConfig = AppC
         clock.set("2026-02-11")
         let report = try await service.check(force: true)
         #expect(report.newlyStreaming.map(\.services) == [["Netflix"]])
+        // the arrival is kept with its day, for What's New
+        let arrivals = try service.db.streamingArrivals(since: "2026-01-01")
+        #expect(arrivals.map(\.service) == ["Netflix"])
+        #expect(arrivals.first?.day == "2026-02-11")
         // and it is not announced again
         clock.set("2026-02-12")
         #expect(try await service.check(force: true).newlyStreaming.isEmpty)
@@ -1493,5 +1497,27 @@ func makeService(_ mock: MockTransport, _ clock: Clock, config: AppConfig = AppC
         #expect(try db.chatSummaries().count == 1)
         try db.deleteAllChats()
         #expect(try db.chatSummaries().isEmpty)
+    }
+}
+
+@Suite struct RecentActivityTests {
+    @Test func listsTheLastThirtyDays() async throws {
+        let mock = MockTransport()
+        mock.on("movie/100", Fixture.movie(release: "2026-02-01"))
+        mock.on("movie/101", Fixture.movie(id: 101, release: "2025-06-01"))
+        mock.on("tv/200", Fixture.tv(last: (2, 2, "2026-02-08"), next: nil, seasons: [(1, 3), (2, 2)]))
+        mock.on("tv/200/season/2", #"{"episodes":[{"air_date":"2026-01-25","episode_number":1,"season_number":2,"name":"A"},{"air_date":"2026-02-08","episode_number":2,"season_number":2,"name":"B"}]}"#)
+        mock.on("tv/200/season/1", #"{"episodes":[{"air_date":"2025-03-01","episode_number":1,"season_number":1,"name":"Old"}]}"#)
+        let service = try makeService(mock, Clock("2026-02-10"))
+        try await service.add(SearchResult(id: 100, mediaType: "movie"))
+        try await service.add(SearchResult(id: 101, mediaType: "movie"))
+        try await service.add(SearchResult(id: 200, mediaType: "tv"))
+
+        let recent = try await service.recentActivity(days: 30)
+        // the movie from last june is outside the window
+        #expect(recent.releases.map(\.title.tmdbId) == [100])
+        #expect(recent.episodes.first?.episodes == [EpisodeRef(season: 2, episode: 1), EpisodeRef(season: 2, episode: 2)])
+        #expect(recent.episodes.first?.latest == "2026-02-08")
+        #expect(recent.streaming.isEmpty)
     }
 }

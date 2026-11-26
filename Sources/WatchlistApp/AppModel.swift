@@ -103,6 +103,8 @@ final class AppModel {
     /// vault notes without a watchlist_id, shown in the library so nothing is hidden from search
     var unlinkedNotes: [ImportCandidate] = []
     var calendarLoading = false
+    /// releases, aired episodes, and streaming arrivals from the last 30 days, for What's New
+    var recent = RecentActivity()
     var libraryType: LibraryType = .all
     /// type filter for the to watch list
     var toWatchType: LibraryType = .all
@@ -349,6 +351,7 @@ final class AppModel {
         calendarLoading = true
         defer { calendarLoading = false }
         if let events = try? await service.calendarEvents(days: 30) { calendarEvents = events }
+        if let r = try? await service.recentActivity(days: 30) { recent = r }
         calendarLoading = false
         if let path = UserDefaults.standard.string(forKey: "renderCalendarTo") {
             // -renderCalendarWidth checks the narrow layout

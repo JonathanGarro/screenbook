@@ -164,6 +164,7 @@ public final class Database: @unchecked Sendable {
         }
         try exec(syncSchemaSQL)
         try exec(streamingSchemaSQL)
+        try migrateStreaming()
         try exec(chatSchemaSQL)
     }
 
