@@ -26,7 +26,7 @@ extension EnvironmentValues {
 extension View {
     /// a list row that selects on click and shows the purple rounded box when selected,
     /// instead of the system highlight
-    func selectableRow(_ id: String, selection: Binding<String?>) -> some View {
+    func selectableRow(_ id: String, selection: Binding<String?>, inset: CGFloat = 8) -> some View {
         let on = selection.wrappedValue == id
         return self
             .environment(\.rowSelected, on)
@@ -37,7 +37,7 @@ extension View {
             .background(RoundedRectangle(cornerRadius: 10).fill(on ? Theme.accent : Color.clear))
             .contentShape(Rectangle())
             .onTapGesture { selection.wrappedValue = id }
-            .listRowInsets(EdgeInsets(top: 1, leading: 8, bottom: 1, trailing: 8))
+            .listRowInsets(EdgeInsets(top: 1, leading: inset, bottom: 1, trailing: inset))
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
     }

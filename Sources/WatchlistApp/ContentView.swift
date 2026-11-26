@@ -395,12 +395,12 @@ struct WhatsNewList: View {
                     Text(model.calendarLoading ? "Loading..." : "Nothing scheduled").foregroundStyle(.secondary)
                 }
                 ForEach(model.calendarEvents) { e in
-                    HStack(spacing: 10) {
+                    HStack(spacing: 8) {
                         VStack(alignment: .leading, spacing: 0) {
                             Text(shortDay(e.date)).font(.caption.bold())
                             Text(weekday(e.date)).font(.caption2).foregroundStyle(.secondary)
                         }
-                        .frame(width: 52, alignment: .leading)
+                        .frame(width: 44, alignment: .leading)
                         Circle().fill(CalendarColors.color(e.mediaType)).frame(width: 8, height: 8)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(e.title).lineLimit(1)
@@ -408,7 +408,8 @@ struct WhatsNewList: View {
                                 .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
                     }
-                    .selectableRow(e.titleId, selection: $model.selectedTitleID)
+                    // a smaller inset lines the dates up under the section heading and widens the titles
+                    .selectableRow(e.titleId, selection: $model.selectedTitleID, inset: 0)
                 }
             }
         }
