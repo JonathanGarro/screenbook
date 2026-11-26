@@ -460,7 +460,7 @@ struct ToWatchList: View {
             return typeMatch && (q.isEmpty || t.title.localizedCaseInsensitiveContains(q))
         })
         VStack(spacing: 0) {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 6) {
                 Text("Sort").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
                 Menu {
