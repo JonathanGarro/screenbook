@@ -425,20 +425,59 @@ struct WhatsNewList: View {
 
 // to watch, with a type filter
 
+/// how the to watch list is ordered; each has a natural direction that Reverse Order flips
+enum ToWatchSort: String, CaseIterable, Identifiable {
+    case unwatched = "Unwatched Episodes", added = "Date Added", title = "Title", released = "Release Date"
+    var id: String { rawValue }
+
+    var help: String {
+        switch self {
+        case .unwatched: return "Shows with the most unwatched episodes first, then movies"
+        case .added: return "Newest additions first"
+        case .title: return "A to Z"
+        case .released: return "Most recently released first: a movie's release date, a show's latest episode"
+        }
+    }
+}
+
 struct ToWatchList: View {
     @Environment(AppModel.self) private var model
+    @AppStorage("toWatchSort") private var sort: ToWatchSort = .unwatched
+    @AppStorage("toWatchReversed") private var reversed = false
+    @State private var search = ""
 
     var body: some View {
         @Bindable var model = model
         let all = model.items(for: .unwatched)
-        let items = all.filter { t in
+        let q = search.trimmingCharacters(in: .whitespaces)
+        let items = sorted(all.filter { t in
+            let typeMatch: Bool
             switch model.toWatchType {
-            case .all: return true
-            case .movies: return t.mediaType == .movie
-            case .tv: return t.mediaType == .tv
+            case .all: typeMatch = true
+            case .movies: typeMatch = t.mediaType == .movie
+            case .tv: typeMatch = t.mediaType == .tv
             }
-        }
+            return typeMatch && (q.isEmpty || t.title.localizedCaseInsensitiveContains(q))
+        })
         VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Text("Sort").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                Menu {
+                    Picker("Sort By", selection: $sort) {
+                        ForEach(ToWatchSort.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.inline)
+                    Divider()
+                    Toggle("Reverse Order", isOn: $reversed)
+                } label: {
+                    Text(sort.rawValue + (reversed ? " (reversed)" : ""))
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help(sort.help)
+                Spacer()
+            }
             Picker("Type", selection: $model.toWatchType) {
                 ForEach(LibraryType.allCases) { type in
                     let n = type == .all ? all.count : all.filter { (type == .movies) == ($0.mediaType == .movie) }.count
@@ -447,8 +486,48 @@ struct ToWatchList: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .padding(10)
+            TextField("Search To Watch", text: $search)
+                .textFieldStyle(.roundedBorder)
+        }
+        .padding(10)
+        if items.isEmpty && !q.isEmpty {
+            ContentUnavailableView.search(text: q)
+                .frame(maxHeight: .infinity)
+        } else {
             TitleList(items: items)
+        }
+        }
+    }
+
+    private func sorted(_ items: [Title]) -> [Title] {
+        let byTitle: (Title, Title) -> Bool = { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        var out: [Title]
+        switch sort {
+        case .unwatched:
+            // the list arrives in this order already
+            out = items
+        case .added:
+            out = items.sorted { $0.addedOn == $1.addedOn ? byTitle($0, $1) : $0.addedOn > $1.addedOn }
+        case .title:
+            out = items.sorted(by: byTitle)
+        case .released:
+            out = items.sorted { a, b in
+                let da = released(a), db = released(b)
+                return da == db ? byTitle(a, b) : da > db
+            }
+        }
+        return reversed ? out.reversed() : out
+    }
+
+    /// a movie's release date where it has arrived, or a show's latest aired episode
+    private func released(_ t: Title) -> String {
+        switch t.mediaType {
+        case .movie:
+            let day = model.today
+            return [t.regionReleaseDate, t.digitalReleaseDate].compactMap { $0 }.filter { $0 <= day }.min()
+                ?? t.regionReleaseDate ?? ""
+        case .tv:
+            return t.lastAiredDate ?? ""
         }
     }
 }
