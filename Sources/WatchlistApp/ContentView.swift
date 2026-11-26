@@ -462,7 +462,7 @@ struct ToWatchList: View {
         VStack(spacing: 0) {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 6) {
-                Text("Sort").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                Text("Sort").foregroundStyle(.secondary)
                 Menu {
                     Picker("Sort By", selection: $sort) {
                         ForEach(ToWatchSort.allCases) { Text($0.rawValue).tag($0) }
@@ -471,13 +471,22 @@ struct ToWatchList: View {
                     Divider()
                     Toggle("Reverse Order", isOn: $reversed)
                 } label: {
-                    Text(sort.rawValue + (reversed ? " (reversed)" : ""))
+                    // a plain label, so the value uses the same font as "Sort"
+                    HStack(spacing: 3) {
+                        Text(sort.rawValue + (reversed ? " (reversed)" : ""))
+                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
+                    }
+                    .foregroundStyle(Theme.accent)
+                    .contentShape(Rectangle())
                 }
-                .menuStyle(.borderlessButton)
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
                 .fixedSize()
                 .help(sort.help)
                 Spacer()
             }
+            .font(.system(size: 12, weight: .semibold))
             Picker("Type", selection: $model.toWatchType) {
                 ForEach(LibraryType.allCases) { type in
                     let n = type == .all ? all.count : all.filter { (type == .movies) == ($0.mediaType == .movie) }.count
