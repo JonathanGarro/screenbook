@@ -46,7 +46,9 @@ struct AddView: View {
             try? await Task.sleep(for: .milliseconds(350))
             guard !Task.isCancelled else { return }
             searching = true
-            results = await model.search(text)
+            let found = await model.search(text)
+            guard !Task.isCancelled else { return }
+            results = found
             searching = false
         }
         .confirmationDialog(pendingShow?.displayTitle ?? "", isPresented: Binding(

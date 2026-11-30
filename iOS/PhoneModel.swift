@@ -184,6 +184,8 @@ final class PhoneModel {
         do {
             return try await service.search(text).filter { $0.kind != nil }
         } catch {
+            // typing another letter cancels the search in flight, which is not a failure
+            if Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled { return [] }
             errorMessage = error.localizedDescription
             return []
         }
