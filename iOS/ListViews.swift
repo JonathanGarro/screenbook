@@ -75,6 +75,7 @@ struct WhatsNewView: View {
 struct ToWatchView: View {
     @Environment(PhoneModel.self) private var model
     @State private var type: MediaType?
+    @State private var removing: Title?
 
     var body: some View {
         let items = model.toWatch.filter { type == nil || $0.mediaType == type }
@@ -97,11 +98,30 @@ struct ToWatchView: View {
                 NavigationLink(value: t.id) {
                     TitleRow(title: t, detail: detail(t))
                 }
+                // remove asks first, since it also clears watched episodes on every device
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    Button("Remove", systemImage: "trash", role: .destructive) { removing = t }
+                    if t.mediaType == .tv {
+                        Button("Stop Watching", systemImage: "pause.circle") {
+                            Task { await model.setStopped(t, true) }
+                        }
+                        .tint(.orange)
+                    }
+                }
             }
         }
         .navigationTitle("To Watch")
         .navigationDestination(for: String.self) { id in TitleScreen(id: id) }
         .refreshable { await model.check() }
+        .confirmationDialog("Remove \(removing?.title ?? "")?", isPresented: Binding(
+            get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
+            Button("Remove", role: .destructive) {
+                if let t = removing { model.remove(t) }
+                removing = nil
+            }
+        } message: {
+            Text("This removes it and its watched episodes on all your devices.")
+        }
     }
 
     private func detail(_ t: Title) -> String {

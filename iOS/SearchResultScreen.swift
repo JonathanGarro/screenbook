@@ -20,7 +20,6 @@ struct SearchResultScreen: View {
                     }
                 }
                 Section {
-                    AddResultButton(result: result, label: true)
                 } footer: {
                     Text("Data from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.")
                 }
@@ -28,6 +27,9 @@ struct SearchResultScreen: View {
             .listStyle(.insetGrouped)
             .navigationTitle(result.displayTitle)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { AddResultButton(result: result) }
+            }
             .task(id: result.id) { details = await model.preview(result) }
         }
     }
@@ -56,34 +58,31 @@ struct SearchResultScreen: View {
     }
 }
 
-/// the add control for a search result: a plus icon in the list, or a labeled button on the preview page.
-/// a show asks whether to start from the beginning or mark what has aired as watched.
+/// the add control for a search result, in the list and at the top of the preview page: a purple plus, a
+/// spinner while adding, then a checkmark. a show asks whether to start from the beginning or mark what has
+/// aired as watched.
 struct AddResultButton: View {
     @Environment(PhoneModel.self) private var model
     let result: SearchResult
-    var label = false
     @State private var askShow = false
     @State private var adding = false
 
     var body: some View {
         if model.isTracked(result) {
-            if label {
-                Label("On Your Watchlist", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.accent)
-            } else {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accent).font(.title2)
-            }
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accent).font(.title2)
+        } else if adding {
+            ProgressView()
         } else {
             Button {
                 if result.kind == .tv { askShow = true } else { add(caughtUp: false) }
             } label: {
-                if label {
-                    Label(adding ? "Adding..." : "Add to Watchlist", systemImage: "plus.circle.fill")
-                } else {
-                    Image(systemName: "plus.circle.fill").font(.title2)
-                }
+                Image(systemName: "plus.circle.fill")
+                    .font(.title2)
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(.white, Theme.accent)
+                    .accessibilityLabel("Add to Watchlist")
             }
             .buttonStyle(.borderless)
-            .disabled(adding)
             .confirmationDialog(result.displayTitle, isPresented: $askShow, titleVisibility: .visible) {
                 Button("Start from the Beginning") { add(caughtUp: false) }
                 Button("I'm Caught Up") { add(caughtUp: true) }

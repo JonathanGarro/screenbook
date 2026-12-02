@@ -25,8 +25,12 @@ struct TitleScreen: View {
                     }
                 }
                 Section {
-                    Button(t.isStopped ? "Resume Watching" : "Stop Watching") {
-                        Task { await model.setStopped(t, !t.isStopped) }
+                    // a movie is either watched or not, so stopping only applies to shows; a movie stopped on
+                    // the mac can still be resumed here
+                    if t.mediaType == .tv || t.isStopped {
+                        Button(t.isStopped ? "Resume Watching" : "Stop Watching") {
+                            Task { await model.setStopped(t, !t.isStopped) }
+                        }
                     }
                     Button("Remove from Watchlist", role: .destructive) { confirmRemove = true }
                 } footer: {
