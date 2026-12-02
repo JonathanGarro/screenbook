@@ -1,5 +1,5 @@
-// draws the app icon: a book cover in a purple gradient with a white play symbol and a red bookmark
-// ribbon hanging from the top edge.
+// draws the app icon: a cream movie ticket stub rising from the bottom edge of a purple gradient, with a
+// notch at the top, a perforated tear line, and a purple play symbol printed on it.
 // build_app.sh uses both forms:
 //   swift make_icon.swift build/AppIcon.iconset          rounded icon for older macos, turned into AppIcon.icns
 //   swift make_icon.swift --full-bleed build/icon.png    edge to edge art that macos 26 masks to its own shape
@@ -13,11 +13,10 @@ let args = CommandLine.arguments.dropFirst().filter { $0 != "--full-bleed" }
 let fullBleed = CommandLine.arguments.contains("--full-bleed")
 let outDir = args.first ?? (fullBleed ? "build/icon.png" : "build/AppIcon.iconset")
 let canvas: CGFloat = 1024
-// a cover in a purple gradient, close to obsidian's, a white play symbol, and a red ribbon
+// a purple gradient, close to obsidian's, behind a cream ticket
 let top = (r: 124, g: 110, b: 242)
 let bottom = (r: 46, g: 36, b: 122)
-let ink = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
-let ribbonRed = CGColor(srgbRed: 229 / 255, green: 72 / 255, blue: 77 / 255, alpha: 1)
+let paper = CGColor(srgbRed: 250 / 255, green: 246 / 255, blue: 238 / 255, alpha: 1)
 
 func rgb(_ c: (r: Int, g: Int, b: Int)) -> CGColor {
     CGColor(srgbRed: CGFloat(c.r) / 255, green: CGFloat(c.g) / 255, blue: CGFloat(c.b) / 255, alpha: 1)
@@ -26,48 +25,63 @@ func rgb(_ c: (r: Int, g: Int, b: Int)) -> CGColor {
 // drawing (coordinates are top down: y grows toward the bottom of the icon)
 
 func drawBackground(_ ctx: CGContext, in rect: CGRect) {
-    // the whole icon is the book's cover, in a top to bottom gradient
+    // a top to bottom gradient behind the ticket
     let space = CGColorSpace(name: CGColorSpace.sRGB)!
     let gradient = CGGradient(colorsSpace: space, colors: [rgb(top), rgb(bottom)] as CFArray, locations: [0, 1])!
     ctx.drawLinearGradient(gradient, start: CGPoint(x: 0, y: rect.minY), end: CGPoint(x: 0, y: rect.maxY),
                            options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
 }
 
-func drawBook(_ ctx: CGContext) {
+// the ticket rises from the bottom edge and runs off it, so its bottom corners are never seen
+func drawStub(_ ctx: CGContext) {
+    let left: CGFloat = 176
+    let right: CGFloat = 848
+    let topY: CGFloat = 196
+    let notchR: CGFloat = 60
+    let ticket = CGPath(roundedRect: CGRect(x: left, y: topY, width: right - left, height: 1100),
+                        cornerWidth: 72, cornerHeight: 72, transform: nil)
+
+    // the ticket with its notch punched out, over a soft shadow
+    ctx.saveGState()
+    ctx.setShadow(offset: CGSize(width: 0, height: -10), blur: 40, color: CGColor(gray: 0, alpha: 0.30))
+    ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+    ctx.addPath(ticket)
+    ctx.setFillColor(paper)
+    ctx.fillPath()
+    ctx.setBlendMode(.clear)
+    ctx.fillEllipse(in: CGRect(x: 512 - notchR, y: topY - notchR, width: notchR * 2, height: notchR * 2))
+    ctx.endTransparencyLayer()
+    ctx.restoreGState()
+
+    // perforated tear line below the notch
+    ctx.saveGState()
+    let tearY: CGFloat = 350
+    ctx.setStrokeColor(rgb(bottom).copy(alpha: 0.35)!)
+    ctx.setLineWidth(14)
+    ctx.setLineCap(.round)
+    ctx.setLineDash(phase: 0, lengths: [0.1, 36])
+    ctx.move(to: CGPoint(x: left + 44, y: tearY))
+    ctx.addLine(to: CGPoint(x: right - 44, y: tearY))
+    ctx.strokePath()
+    ctx.restoreGState()
+
+    // play symbol printed on the ticket, in the gradient's darkest purple
     ctx.saveGState()
     ctx.setLineJoin(.round)
-
-    // play symbol in the middle of the cover, with softened corners
-    let cx: CGFloat = 532
-    let cy: CGFloat = 512
-    let h: CGFloat = 372
-    let w: CGFloat = 322
+    let cx: CGFloat = 526
+    let cy: CGFloat = 640
+    let h: CGFloat = 270
+    let w: CGFloat = 234
     let play = CGMutablePath()
     play.move(to: CGPoint(x: cx - w / 2, y: cy - h / 2))
     play.addLine(to: CGPoint(x: cx - w / 2, y: cy + h / 2))
     play.addLine(to: CGPoint(x: cx + w / 2, y: cy))
     play.closeSubpath()
     ctx.addPath(play)
-    ctx.setFillColor(ink)
-    ctx.setStrokeColor(ink)
-    ctx.setLineWidth(64)
+    ctx.setFillColor(rgb(bottom))
+    ctx.setStrokeColor(rgb(bottom))
+    ctx.setLineWidth(48)
     ctx.drawPath(using: .fillStroke)
-
-    // red bookmark ribbon hanging from the top edge, with a notched tail. it starts above the
-    // canvas so it reads as tucked into the pages
-    let left: CGFloat = 584
-    let right: CGFloat = 784
-    let tail: CGFloat = 300
-    let ribbon = CGMutablePath()
-    ribbon.move(to: CGPoint(x: left, y: -10))
-    ribbon.addLine(to: CGPoint(x: right, y: -10))
-    ribbon.addLine(to: CGPoint(x: right, y: tail))
-    ribbon.addLine(to: CGPoint(x: (left + right) / 2, y: tail - 86))
-    ribbon.addLine(to: CGPoint(x: left, y: tail))
-    ribbon.closeSubpath()
-    ctx.addPath(ribbon)
-    ctx.setFillColor(ribbonRed)
-    ctx.fillPath()
     ctx.restoreGState()
 }
 
@@ -79,7 +93,7 @@ func drawIcon(_ ctx: CGContext) {
     if fullBleed {
         // edge to edge; macos 26 masks it to its own shape and adds its own shadow
         drawBackground(ctx, in: CGRect(x: 0, y: 0, width: canvas, height: canvas))
-        drawBook(ctx)
+        drawStub(ctx)
         return
     }
 
@@ -100,7 +114,7 @@ func drawIcon(_ ctx: CGContext) {
     ctx.translateBy(x: 512, y: 512)
     ctx.scaleBy(x: 824 / canvas, y: 824 / canvas)
     ctx.translateBy(x: -512, y: -512)
-    drawBook(ctx)
+    drawStub(ctx)
     ctx.restoreGState()
 }
 
