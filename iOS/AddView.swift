@@ -8,7 +8,6 @@ struct AddView: View {
     @State private var text = ""
     @State private var results: [SearchResult] = []
     @State private var searching = false
-    @State private var pendingShow: SearchResult?
 
     var body: some View {
         List {
@@ -18,27 +17,21 @@ struct AddView: View {
                 Text("No results.").foregroundStyle(.secondary)
             }
             ForEach(results, id: \.id) { r in
-                HStack(spacing: 12) {
-                    Poster(url: r.posterURL, width: 44)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(r.displayTitle).font(.body.weight(.medium)).lineLimit(2)
-                        Text([r.kind == .tv ? "TV" : "Movie", r.year.map(String.init)].compactMap { $0 }.joined(separator: " · "))
-                            .font(.subheadline).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    if model.isTracked(r) {
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accent).font(.title2)
-                    } else {
-                        Button {
-                            if r.kind == .tv { pendingShow = r } else { Task { await model.add(r, caughtUp: false) } }
-                        } label: {
-                            Image(systemName: "plus.circle.fill").font(.title2)
+                NavigationLink(value: r) {
+                    HStack(spacing: 12) {
+                        Poster(url: r.posterURL, width: 44)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(r.displayTitle).font(.body.weight(.medium)).lineLimit(2)
+                            Text([r.kind == .tv ? "TV" : "Movie", r.year.map(String.init)].compactMap { $0 }.joined(separator: " · "))
+                                .font(.subheadline).foregroundStyle(.secondary)
                         }
-                        .buttonStyle(.borderless)
+                        Spacer()
+                        AddResultButton(result: r)
                     }
                 }
             }
         }
+        .navigationDestination(for: SearchResult.self) { r in SearchResultScreen(result: r) }
         .navigationTitle("Add")
         .searchable(text: $text, prompt: "Movies and TV shows")
         .task(id: text) {
@@ -50,15 +43,6 @@ struct AddView: View {
             guard !Task.isCancelled else { return }
             results = found
             searching = false
-        }
-        .confirmationDialog(pendingShow?.displayTitle ?? "", isPresented: Binding(
-            get: { pendingShow != nil }, set: { if !$0 { pendingShow = nil } }), titleVisibility: .visible) {
-            if let r = pendingShow {
-                Button("Start from the Beginning") { Task { await model.add(r, caughtUp: false) } }
-                Button("I'm Caught Up") { Task { await model.add(r, caughtUp: true) } }
-            }
-        } message: {
-            Text("Caught up marks every episode that has aired as watched.")
         }
     }
 }

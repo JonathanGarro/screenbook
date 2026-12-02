@@ -191,6 +191,36 @@ final class PhoneModel {
         }
     }
 
+    /// details for a search result that is not on the watchlist yet, for its preview page. nil when tmdb
+    /// cannot be reached; the page then shows what the search result itself carries.
+    func preview(_ r: SearchResult) async -> TitlePreview? {
+        guard let client = service?.client, let kind = r.kind else { return nil }
+        do {
+            switch kind {
+            case .movie:
+                let m = try await client.movie(r.id)
+                var p = TitlePreview(status: m.status, overview: m.overview, genres: m.genres?.map(\.name) ?? [])
+                if let d = DateText.normalize(m.releaseDate) { p.facts.append(.init(label: "Release", value: Dates.short(d))) }
+                return p
+            case .tv:
+                let t = try await client.tv(r.id)
+                var p = TitlePreview(status: t.status, overview: t.overview)
+                if let n = t.numberOfSeasons, n > 0 { p.facts.append(.init(label: "Seasons", value: "\(n)")) }
+                if let last = t.lastEpisodeToAir, let d = DateText.normalize(last.airDate) {
+                    let code = EpisodeRef(season: last.seasonNumber, episode: last.episodeNumber).code
+                    p.facts.append(.init(label: "Last episode", value: "\(code) · \(Dates.short(d))"))
+                }
+                if let next = t.nextEpisodeToAir, let d = DateText.normalize(next.airDate) {
+                    let code = EpisodeRef(season: next.seasonNumber, episode: next.episodeNumber).code
+                    p.facts.append(.init(label: "Next episode", value: "\(code) · \(Dates.short(d))"))
+                }
+                return p
+            }
+        } catch {
+            return nil
+        }
+    }
+
     func isTracked(_ r: SearchResult) -> Bool {
         guard let kind = r.kind else { return false }
         return titles.contains { $0.tmdbId == r.id && $0.mediaType == kind }
