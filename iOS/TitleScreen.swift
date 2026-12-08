@@ -101,25 +101,34 @@ struct EpisodesSection: View {
             }
             ForEach(episodes) { ep in
                 let on = seen.contains(ep.ref)
-                Button {
-                    model.setEpisode(title, ep.ref, watched: !on)
-                } label: {
-                    HStack(alignment: .top, spacing: 12) {
-                        Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                            .font(.title3)
-                            .foregroundStyle(on ? Theme.accent : .secondary)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("\(ep.episodeNumber). \(ep.name ?? "Episode \(ep.episodeNumber)")")
-                                .foregroundStyle(.primary)
-                            if let d = ep.airDate.flatMap(DateText.normalize) {
-                                Text(d > model.today ? "Airs \(Dates.short(d))" : Dates.short(d))
-                                    .font(.caption).foregroundStyle(.secondary)
+                // two tap targets in one row: the episode toggles watched, the synopsis below opens on its own.
+                // borderless buttons keep the list from turning the whole row into one button.
+                VStack(alignment: .leading, spacing: 4) {
+                    Button {
+                        model.setEpisode(title, ep.ref, watched: !on)
+                    } label: {
+                        HStack(alignment: .top, spacing: 12) {
+                            Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                                .font(.title3)
+                                .foregroundStyle(on ? Theme.accent : .secondary)
+                                .frame(width: 24)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("\(ep.episodeNumber). \(ep.name ?? "Episode \(ep.episodeNumber)")")
+                                    .foregroundStyle(.primary)
+                                if let d = ep.airDate.flatMap(DateText.normalize) {
+                                    Text(d > model.today ? "Airs \(Dates.short(d))" : Dates.short(d))
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
                             }
+                            Spacer(minLength: 0)
                         }
+                        .contentShape(Rectangle())
                     }
-                    .contentShape(Rectangle())
+                    .buttonStyle(.borderless)
+                    // under the name: the checkmark's fixed 24 points plus the 12 point gap
+                    EpisodeSynopsis(overview: ep.overview, watched: on)
+                        .padding(.leading, 36)
                 }
-                .buttonStyle(.plain)
                 .contextMenu {
                     Button("Mark Watched Up to Here", systemImage: "checkmark.circle") {
                         Task { await model.markUpTo(title, ep.ref) }
@@ -177,6 +186,40 @@ struct EpisodesSection: View {
         let list = await model.episodes(title, season: n)
         if season == n { episodes = list }
         loading = false
+    }
+}
+
+/// an episode's synopsis from tmdb, two lines until tapped. one you have not watched stays behind a
+/// "Show synopsis" link, so the list does not give away what happens.
+struct EpisodeSynopsis: View {
+    let overview: String?
+    let watched: Bool
+    @State private var revealed = false
+    @State private var expanded = false
+
+    var body: some View {
+        if let text = overview?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
+            if watched || revealed {
+                Button {
+                    expanded.toggle()
+                } label: {
+                    Text(text)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(expanded ? nil : 2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.borderless)
+            } else {
+                Button("Show synopsis") {
+                    revealed = true
+                    expanded = true
+                }
+                .buttonStyle(.borderless)
+                .font(.footnote)
+            }
+        }
     }
 }
 

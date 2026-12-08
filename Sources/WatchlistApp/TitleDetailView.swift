@@ -366,6 +366,41 @@ struct EpisodesSection: View {
     }
 }
 
+/// an episode's synopsis from tmdb, two lines until clicked. one you have not watched stays behind a
+/// "Show synopsis" link, so the list does not give away what happens.
+struct EpisodeSynopsis: View {
+    let overview: String?
+    let watched: Bool
+    var size: CGFloat = 13
+    @State private var revealed = false
+    @State private var expanded = false
+
+    var body: some View {
+        if let text = overview?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
+            if watched || revealed {
+                Text(text)
+                    .font(.system(size: size))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(expanded ? nil : 2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture { expanded.toggle() }
+                    .help(expanded ? "Click to shorten" : "Click to read it all")
+            } else {
+                Button("Show synopsis") {
+                    revealed = true
+                    expanded = true
+                }
+                .buttonStyle(.borderless)
+                .font(.system(size: size))
+                .foregroundStyle(Theme.accent)
+                .help("You have not watched this one yet")
+            }
+        }
+    }
+}
+
 struct EpisodeRow: View {
     let episode: EpisodeDetail
     let watched: Bool
@@ -373,27 +408,33 @@ struct EpisodeRow: View {
     let toggle: (Bool) -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
-            Button {
-                toggle(!watched)
-            } label: {
-                Image(systemName: watched ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 18))
-                    .foregroundStyle(watched ? Theme.accent : Color.secondary.opacity(0.7))
-            }
-            .buttonStyle(.plain)
-            .help(watched ? "Mark unwatched" : "Mark watched")
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 10) {
+                Button {
+                    toggle(!watched)
+                } label: {
+                    Image(systemName: watched ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 18))
+                        .foregroundStyle(watched ? Theme.accent : Color.secondary.opacity(0.7))
+                        .frame(width: 22)
+                }
+                .buttonStyle(.plain)
+                .help(watched ? "Mark unwatched" : "Mark watched")
 
-            Text(episode.ref.code)
-                .font(.system(size: 14).monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(width: 64, alignment: .leading)
-            Text(episode.name ?? "Episode \(episode.episodeNumber)")
-                .lineLimit(1)
-            Spacer()
-            Text(episode.airDate.map { DateText.pretty(DateText.normalize($0)) } ?? "TBA")
-                .font(.system(size: 14))
-                .foregroundStyle(.secondary)
+                Text(episode.ref.code)
+                    .font(.system(size: 14).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .frame(width: 64, alignment: .leading)
+                Text(episode.name ?? "Episode \(episode.episodeNumber)")
+                    .lineLimit(1)
+                Spacer()
+                Text(episode.airDate.map { DateText.pretty(DateText.normalize($0)) } ?? "TBA")
+                    .font(.system(size: 14))
+                    .foregroundStyle(.secondary)
+            }
+            // under the name: the checkmark's fixed 22, the code's 64, and the two 10 point gaps
+            EpisodeSynopsis(overview: episode.overview, watched: watched, size: 13)
+                .padding(.leading, 106)
         }
         .padding(.vertical, 10)
         .opacity(aired ? 1 : 0.45)
