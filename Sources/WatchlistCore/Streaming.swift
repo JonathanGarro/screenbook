@@ -148,3 +148,43 @@ extension WatchlistService {
         try await requireClient().regionProviders(region: config.region)
     }
 }
+
+// links to services
+
+/// tmdb lists which services carry a title but not where on them, so a provider's button searches that
+/// service for the title instead. the search links are kept by hand for the popular services; nil for the
+/// rest, which fall back to tmdb's watch page. max and disney+ are left out: every search link tried
+/// (december 2026) answered not found.
+public enum ServiceLinks {
+    /// a search for `title` on the service, matched by the provider's name so the variants tmdb lists
+    /// ("Netflix Standard with Ads", "Peacock Premium Plus") land on the same place. channels sold through
+    /// amazon or apple open there, since that is where they are watched.
+    public static func search(provider name: String, title: String) -> URL? {
+        let n = name.lowercased()
+        let q = title.addingPercentEncoding(withAllowedCharacters: queryAllowed) ?? title
+        let link: String?
+        if n.contains("amazon") || n.contains("prime video") {
+            link = "https://www.amazon.com/s?k=\(q)&i=instant-video"
+        } else if n.contains("apple tv") {
+            link = "https://tv.apple.com/search?term=\(q)"
+        } else if n.contains("netflix") {
+            link = "https://www.netflix.com/search?q=\(q)"
+        } else if n.contains("hulu") {
+            link = "https://www.hulu.com/search?q=\(q)"
+        } else if n.contains("peacock") {
+            link = "https://www.peacocktv.com/watch/search?q=\(q)"
+        } else if n.contains("paramount") {
+            link = "https://www.paramountplus.com/search/?q=\(q)"
+        } else {
+            link = nil
+        }
+        return link.flatMap(URL.init(string:))
+    }
+
+    /// query text with the characters that would end a value or start another encoded
+    private static let queryAllowed: CharacterSet = {
+        var set = CharacterSet.urlQueryAllowed
+        set.remove(charactersIn: "&+=?#")
+        return set
+    }()
+}

@@ -1390,6 +1390,23 @@ func makeService(_ mock: MockTransport, _ clock: Clock, config: AppConfig = AppC
         #expect(try service.db.titlesOnServices([]).isEmpty)
     }
 
+    @Test func providerButtonsSearchTheService() {
+        #expect(ServiceLinks.search(provider: "Netflix", title: "Fallout")?.absoluteString
+                == "https://www.netflix.com/search?q=Fallout")
+        // variants and channels go where they are watched
+        #expect(ServiceLinks.search(provider: "Netflix Standard with Ads", title: "x")?.host == "www.netflix.com")
+        #expect(ServiceLinks.search(provider: "Paramount+ Amazon Channel", title: "x")?.host == "www.amazon.com")
+        #expect(ServiceLinks.search(provider: "Paramount Plus Apple TV Channel", title: "x")?.host == "tv.apple.com")
+        #expect(ServiceLinks.search(provider: "Peacock Premium Plus", title: "x")?.path == "/watch/search")
+        // titles with spaces and ampersands stay one query value
+        #expect(ServiceLinks.search(provider: "Hulu", title: "Mike & Nick & Nick & Alice")?.absoluteString
+                == "https://www.hulu.com/search?q=Mike%20%26%20Nick%20%26%20Nick%20%26%20Alice")
+        // a service without a working search falls back
+        #expect(ServiceLinks.search(provider: "Kanopy", title: "x") == nil)
+        #expect(ServiceLinks.search(provider: "Max", title: "x") == nil)
+        #expect(ServiceLinks.search(provider: "Disney Plus", title: "x") == nil)
+    }
+
     @Test func watchedMoviesAndStoppedTitlesAreSkipped() async throws {
         let mock = MockTransport()
         mock.on("movie/100", Fixture.movie(release: "2025-06-01"))

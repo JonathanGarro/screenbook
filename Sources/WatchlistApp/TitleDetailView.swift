@@ -180,10 +180,11 @@ struct TitleDetailView: View {
                 if streams.isEmpty && extra.isEmpty {
                     Text("Not on a subscription service in \(model.config.region).").foregroundStyle(.secondary)
                 } else {
-                    ProviderStrip(label: "Stream", providers: streams)
+                    let fallback = providers?.link.flatMap(URL.init(string:))
+                    ProviderStrip(label: "Stream", providers: streams, title: title.title, fallback: fallback)
                     if model.config.includeRentBuy {
-                        ProviderStrip(label: "Rent", providers: providers?.rent ?? [])
-                        ProviderStrip(label: "Buy", providers: providers?.buy ?? [])
+                        ProviderStrip(label: "Rent", providers: providers?.rent ?? [], title: title.title, fallback: fallback)
+                        ProviderStrip(label: "Buy", providers: providers?.buy ?? [], title: title.title, fallback: fallback)
                     }
                 }
                 HStack(spacing: 6) {
@@ -199,23 +200,39 @@ struct TitleDetailView: View {
     }
 }
 
+/// a row of service logos. each opens a search for the title on that service, or tmdb's watch page for a
+/// service whose search link is not known.
 struct ProviderStrip: View {
     let label: String
     let providers: [Provider]
+    let title: String
+    let fallback: URL?
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         if !providers.isEmpty {
             HStack(spacing: 8) {
                 Text(label).font(.system(size: 12)).foregroundStyle(.secondary).frame(width: 44, alignment: .leading)
                 ForEach(providers.sorted { ($0.displayPriority ?? 999) < ($1.displayPriority ?? 999) }, id: \.providerId) { p in
-                    AsyncImage(url: p.logoURL) { img in
-                        img.resizable()
-                    } placeholder: {
-                        RoundedRectangle(cornerRadius: 6).fill(.quaternary)
+                    let search = ServiceLinks.search(provider: p.providerName, title: title)
+                    Button {
+                        if let url = search ?? fallback { openURL(url) }
+                    } label: {
+                        AsyncImage(url: p.logoURL) { img in
+                            img.resizable()
+                        } placeholder: {
+                            RoundedRectangle(cornerRadius: 6).fill(.quaternary)
+                        }
+                        .frame(width: 30, height: 30)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
                     }
-                    .frame(width: 30, height: 30)
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                    .help(p.providerName)
+                    .buttonStyle(.plain)
+                    .disabled(search == nil && fallback == nil)
+                    .help(search != nil ? "Search \(p.providerName) for \(title)"
+                                        : "\(p.providerName): see where to watch on TMDB")
+                    .onHover { inside in
+                        if inside { NSCursor.pointingHand.push() } else { NSCursor.pop() }
+                    }
                 }
             }
         }
