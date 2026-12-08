@@ -13,6 +13,7 @@ struct TitleScreen: View {
         if let t = model.title(id) {
             List {
                 header(t)
+                WhereToWatchSection(title: t)
                 if t.mediaType == .tv {
                     EpisodesSection(title: t)
                 } else {
@@ -80,6 +81,81 @@ struct TitleScreen: View {
 
     private func meta(_ t: Title) -> String {
         [t.mediaType == .tv ? "TV" : "Movie", t.year.map(String.init), t.status].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+// where to watch
+
+/// the services carrying a title in your country, from justwatch via tmdb. tapping one searches that service
+/// for the title, or opens tmdb's watch page for a service whose search link is not known.
+struct WhereToWatchSection: View {
+    @Environment(PhoneModel.self) private var model
+    @Environment(\.openURL) private var openURL
+    let title: Title
+    @State private var info: ProviderInfo?
+    @State private var loaded = false
+
+    var body: some View {
+        Section {
+            if !loaded {
+                ProgressView().frame(maxWidth: .infinity)
+            } else {
+                let stream = info?.included ?? []
+                let rent = model.includeRentBuy ? (info?.rent ?? []) : []
+                let buy = model.includeRentBuy ? (info?.buy ?? []) : []
+                if stream.isEmpty && rent.isEmpty && buy.isEmpty {
+                    Text("Not on a subscription service in \(model.region).").foregroundStyle(.secondary)
+                }
+                logos("Stream", stream)
+                logos("Rent", rent)
+                logos("Buy", buy)
+            }
+        } header: {
+            Text("Where to Watch (\(model.region))")
+        } footer: {
+            Text(Attribution.justWatch)
+        }
+        .task(id: title.id) {
+            info = await model.providers(title)
+            loaded = true
+        }
+    }
+
+    @ViewBuilder private func logos(_ label: String, _ providers: [Provider]) -> some View {
+        if !providers.isEmpty {
+            let fallback = info?.link.flatMap(URL.init(string:))
+            HStack(spacing: 10) {
+                Text(label).font(.subheadline).foregroundStyle(.secondary).frame(width: 48, alignment: .leading)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(unique(providers), id: \.providerId) { p in
+                            let url = ServiceLinks.search(provider: p.providerName, title: title.title) ?? fallback
+                            Button {
+                                if let url { openURL(url) }
+                            } label: {
+                                AsyncImage(url: p.logoURL) { img in
+                                    img.resizable()
+                                } placeholder: {
+                                    RoundedRectangle(cornerRadius: 8).fill(.quaternary)
+                                }
+                                .frame(width: 36, height: 36)
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                            }
+                            .buttonStyle(.borderless)
+                            .disabled(url == nil)
+                            .accessibilityLabel(p.providerName)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// the most popular first, each service once
+    private func unique(_ providers: [Provider]) -> [Provider] {
+        var seen = Set<Int>()
+        return providers.sorted { ($0.displayPriority ?? 999) < ($1.displayPriority ?? 999) }
+            .filter { seen.insert($0.providerId).inserted }
     }
 }
 

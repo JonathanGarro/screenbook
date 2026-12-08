@@ -24,6 +24,14 @@ final class PhoneModel {
     var checking = false
     var lastChecked: Date?
     var errorMessage: String?
+    /// your streaming services and country, synced from the mac through icloud
+    var myServices: [Int] = []
+    var region = "US"
+    var includeRentBuy = false
+    /// titles on your services as of the last check, with the services' names
+    var onServices: [String: [String]] = [:]
+    /// episodes, streaming arrivals and releases from the last 30 days, for What's New
+    var recent = RecentActivity()
 
     var today: String { DateText.day(Date()) }
 
@@ -37,6 +45,7 @@ final class PhoneModel {
             service = s
             hasKey = s.client != nil
             lastChecked = s.lastCheck
+            useConfig(s.config)
             reload()
             startSync(s)
         } catch {
@@ -57,6 +66,7 @@ final class PhoneModel {
             }
             unwatched = counts
             watched = seen
+            onServices = try service.db.titlesOnServices(myServices)
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -75,11 +85,40 @@ final class PhoneModel {
         sync.onTMDBKey = { key in
             Task { @MainActor in await PhoneModel.shared.keyArrived(key) }
         }
+        sync.onStreamingSettings = { config in
+            Task { @MainActor in await PhoneModel.shared.streamingSettingsArrived(config) }
+        }
         sync.onRemoteChange = { added in
             Task { @MainActor in await PhoneModel.shared.applyRemote(added) }
         }
         cloud = sync
         sync.start()
+    }
+
+    private func useConfig(_ c: AppConfig) {
+        myServices = c.myServices
+        region = c.region
+        includeRentBuy = c.includeRentBuy
+    }
+
+    /// services or country changed on the mac: look the titles up on them now, so the streaming
+    /// lists fill in without waiting for the next check
+    private func streamingSettingsArrived(_ c: AppConfig) async {
+        service?.config = c
+        useConfig(c)
+        reload()
+        await check(force: true)
+    }
+
+    /// what arrived in the last 30 days, from the cached season lists and streaming checks
+    func loadRecent() async {
+        guard let service, service.client != nil else { return }
+        if let r = try? await service.recentActivity(days: 30) { recent = r }
+    }
+
+    func providers(_ t: Title) async -> ProviderInfo? {
+        guard let service, service.client != nil else { return nil }
+        return try? await service.providers(t)
     }
 
     private func applyRemote(_ added: [Title]) async {
@@ -92,7 +131,10 @@ final class PhoneModel {
     /// when the app comes back to the front: pick up other devices' changes, and refresh tmdb details now and then
     func becameActive() async {
         await cloud?.fetchNow()
-        if let last = lastChecked, Date().timeIntervalSince(last) < 3 * 3600 { return }
+        if let last = lastChecked, Date().timeIntervalSince(last) < 3 * 3600 {
+            await loadRecent()
+            return
+        }
         await check()
     }
 
@@ -133,9 +175,9 @@ final class PhoneModel {
             .sorted { ($0.lastAiredDate ?? "") > ($1.lastAiredDate ?? "") }
     }
 
-    /// next episodes and movie releases in the coming weeks
+    /// next episodes and movie releases in the next 30 days
     var upcoming: [(title: Title, date: String)] {
-        let limit = DateText.addDays(today, 60)
+        let limit = DateText.addDays(today, 30)
         return titles.filter { !$0.isStopped }
             .compactMap { t in t.nextDate(today: today).flatMap { $0 <= limit ? (t, $0) : nil } }
             .sorted { $0.date < $1.date }
@@ -171,12 +213,13 @@ final class PhoneModel {
         reload()
     }
 
-    func check() async {
+    func check(force: Bool = false) async {
         guard let service, service.client != nil, !checking else { return }
         checking = true
         defer { checking = false }
-        await runAsync { _ = try await service.check() }
+        await runAsync { _ = try await service.check(force: force) }
         lastChecked = Date()
+        await loadRecent()
     }
 
     func search(_ text: String) async -> [SearchResult] {
