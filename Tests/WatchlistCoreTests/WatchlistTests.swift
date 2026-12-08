@@ -1368,6 +1368,28 @@ func makeService(_ mock: MockTransport, _ clock: Clock, config: AppConfig = AppC
         #expect(try await service.check(force: true).newlyStreaming.isEmpty)
     }
 
+    @Test func knowsWhichTitlesAreOnYourServices() async throws {
+        let mock = MockTransport()
+        mock.on("movie/100", Fixture.movie(release: "2025-06-01"))
+        mock.on("movie/101", Fixture.movie(id: 101, release: "2025-06-01"))
+        mock.on("movie/100/watch/providers", Self.providers([(8, "Netflix"), (337, "Disney Plus")]))
+        mock.on("movie/101/watch/providers", Self.providers([(15, "Hulu")]))
+        var config = AppConfig()
+        config.myServices = [8, 337]
+        let service = try makeService(mock, Clock("2026-02-10"), config: config)
+        try await service.add(SearchResult(id: 100, mediaType: "movie"))
+        try await service.add(SearchResult(id: 101, mediaType: "movie"))
+        // the first look records where each title is, names included, though nothing is announced
+        _ = try await service.check(force: true)
+
+        let on = try service.db.titlesOnServices(service.config.myServices)
+        #expect(on.keys.sorted() == ["movie-100"])
+        #expect(Set(on["movie-100"] ?? []) == ["Netflix", "Disney Plus"])
+        // a service taken off the list stops counting right away, before the next check
+        #expect(try service.db.titlesOnServices([337])["movie-100"] == ["Disney Plus"])
+        #expect(try service.db.titlesOnServices([]).isEmpty)
+    }
+
     @Test func watchedMoviesAndStoppedTitlesAreSkipped() async throws {
         let mock = MockTransport()
         mock.on("movie/100", Fixture.movie(release: "2025-06-01"))

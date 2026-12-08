@@ -34,8 +34,10 @@ extension Database {
     }
 
     /// records which of your services a title is on now. services it left are dropped (so a return is
-    /// announced again); arrivals that were announced keep the day and service name, for What's New.
-    func setStreamingSeen(_ t: Title, _ ids: Set<Int>, arrivals: [Int: String] = [:], on day: String = "") throws {
+    /// announced again); arrivals that were announced keep the day, for What's New. every service keeps its
+    /// name, for showing where a title streams.
+    func setStreamingSeen(_ t: Title, _ ids: Set<Int>, arrivals: [Int: String] = [:], names: [Int: String] = [:],
+                          on day: String = "") throws {
         let keep = ids.union([baselineMarker])
         try transaction {
             let current = try streamingSeen(t)
@@ -44,13 +46,39 @@ extension Database {
                             [.of(t.tmdbId), .text(t.mediaType.rawValue), .of(gone)])
             }
             for id in keep.subtracting(current) {
-                let name = arrivals[id]
+                let announced = arrivals[id] != nil
                 try execute("""
                     insert into streaming_seen (tmdb_id, media_type, provider_id, announced_on, provider_name)
                     values (?, ?, ?, ?, ?)
-                    """, [.of(t.tmdbId), .text(t.mediaType.rawValue), .of(id), .of(name == nil ? nil : day), .of(name)])
+                    """, [.of(t.tmdbId), .text(t.mediaType.rawValue), .of(id), .of(announced ? day : nil),
+                          .of(arrivals[id] ?? names[id])])
+            }
+            // rows recorded before names were kept pick theirs up on the next check
+            for id in keep.intersection(current) {
+                guard let name = names[id] else { continue }
+                try execute("""
+                    update streaming_seen set provider_name = ?
+                    where tmdb_id = ? and media_type = ? and provider_id = ? and provider_name is null
+                    """, [.text(name), .of(t.tmdbId), .text(t.mediaType.rawValue), .of(id)])
             }
         }
+    }
+
+    /// titles on your services as of the last check, keyed by title id ("tv-123"), with the services' names
+    /// where known. only services in `services` count, so one just taken off the list stops counting at once.
+    public func titlesOnServices(_ services: [Int]) throws -> [String: [String]] {
+        let mine = Set(services)
+        var out: [String: [String]] = [:]
+        for r in try query("select tmdb_id, media_type, provider_id, provider_name from streaming_seen where provider_id != ?",
+                           [.of(baselineMarker)]) {
+            guard let id = r.int("tmdb_id"), let type = r.string("media_type"), let pid = r.int("provider_id"),
+                  mine.contains(pid) else { continue }
+            let key = "\(type)-\(id)"
+            var names = out[key] ?? []
+            if let name = r.string("provider_name"), !names.contains(name) { names.append(name) }
+            out[key] = names
+        }
+        return out
     }
 
     /// announced arrivals on or after a day: (tmdb id, media type, service, day)
@@ -108,7 +136,8 @@ extension WatchlistService {
                     updates.append(StreamingUpdate(title: t, services: names))
                 }
             }
-            try? db.setStreamingSeen(t, now, arrivals: arrivals, on: today)
+            let names = Dictionary(offers.map { ($0.providerId, $0.providerName) }, uniquingKeysWith: { a, _ in a })
+            try? db.setStreamingSeen(t, now, arrivals: arrivals, names: names, on: today)
         }
         try? db.setMeta("streaming_services", mine.sorted().map(String.init).joined(separator: ","))
         return updates
