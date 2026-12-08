@@ -57,11 +57,6 @@ struct CalendarContent: View {
                     Text("Next 30 Days").font(.title2.bold())
                     if model.calendarLoading { ProgressView().controlSize(.small) }
                     Spacer()
-                    HStack(spacing: 14) {
-                        legend(.tv, "TV episode")
-                        legend(.movie, "Movie release")
-                    }
-                    .font(.callout)
                 }
                 UpcomingCovers(entries: upcomingTitles(), width: width)
                 if width >= gridMinWidth {
@@ -82,6 +77,12 @@ struct CalendarContent: View {
                         }
                     }
                 }
+                // the key for the dot colors, under the calendar it explains
+                HStack(spacing: 14) {
+                    legend(.tv, "TV episode")
+                    legend(.movie, "Movie release")
+                }
+                .font(.callout)
                 if model.calendarEvents.isEmpty && !model.calendarLoading {
                     Text("Nothing on your watchlist is scheduled in the next 30 days.")
                         .foregroundStyle(.secondary)
@@ -90,7 +91,10 @@ struct CalendarContent: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            .padding(20)
+            // a short top inset lines the heading up with the sidebar's first item and the middle pane's tabs
+            .padding(.horizontal, 20)
+            .padding(.top, 6)
+            .padding(.bottom, 20)
             .background(GeometryReader { g in
                 Color.clear
                     .onAppear { measured = g.size.width - 40 }
