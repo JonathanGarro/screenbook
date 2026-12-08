@@ -188,6 +188,9 @@ final class AppModel {
         sync.onTMDBKey = { _ in
             Task { @MainActor in AppModel.shared.open() }
         }
+        sync.onStreamingSettings = { config in
+            Task { @MainActor in AppModel.shared.streamingSettingsArrived(config) }
+        }
         sync.onRemoteChange = { added in
             Task { @MainActor in await AppModel.shared.applyRemoteChanges(added) }
         }
@@ -924,13 +927,24 @@ final class AppModel {
         }
     }
 
+    /// streaming services or the country changed on another device: the config file is already saved
+    func streamingSettingsArrived(_ new: AppConfig) {
+        config = new
+        service?.config = new
+        if let db = service?.db { onServices = (try? db.titlesOnServices(new.myServices)) ?? [:] }
+    }
+
     func saveConfig(_ new: AppConfig) {
         do {
             try ConfigStore.save(new, paths)
             let servicesChanged = new.myServices != config.myServices
+            let streamingChanged = servicesChanged || new.region != config.region
+                || new.streamingEnabled != config.streamingEnabled || new.includeRentBuy != config.includeRentBuy
             config = new
             service?.config = new
             if servicesChanged, let db = service?.db { onServices = (try? db.titlesOnServices(new.myServices)) ?? [:] }
+            // your iphone checks the same services
+            if streamingChanged { cloud?.pushStreamingSettings(force: true) }
         } catch {
             errorMessage = error.localizedDescription
         }

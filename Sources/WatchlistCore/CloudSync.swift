@@ -13,6 +13,8 @@ public final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
     static let zoneID = CKRecordZone.ID(zoneName: "Screenbook", ownerName: CKCurrentUserDefaultName)
     /// the tmdb key, kept in an encrypted field so only the user's devices can read it
     static let keyRecordName = "setting-tmdb-key"
+    /// your streaming services and country, so every device checks the same services
+    static let streamingRecordName = "setting-streaming"
 
     public struct Status: Sendable, Equatable {
         public var lastSynced: Date?
@@ -34,6 +36,8 @@ public final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
     public var onStatus: (@Sendable (Status) -> Void)?
     /// called after a tmdb key arrived from another device and was saved to this one
     public var onTMDBKey: (@Sendable (String) -> Void)?
+    /// called after streaming settings arrived from another device and were saved to this one's config
+    public var onStreamingSettings: (@Sendable (AppConfig) -> Void)?
 
     public var status: Status {
         lock.lock(); defer { lock.unlock() }
@@ -93,7 +97,62 @@ public final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
             try? db.setMeta("sync_seeded", "1")
         }
         pushTMDBKey()
+        pushStreamingSettings()
         pushLocalChanges()
+    }
+
+    // streaming settings
+
+    /// sends this device's streaming services and country when they changed since the last send. without
+    /// `force`, a device that has picked no services sends nothing, so a new iphone does not wipe out the
+    /// mac's choices; pass `force` when the person changed them, even to none.
+    public func pushStreamingSettings(force: Bool = false) {
+        guard let paths else { return }
+        let config = ConfigStore.load(paths)
+        if !force && config.myServices.isEmpty { return }
+        if !force, (try? db.meta("sync_streaming")) == Self.streamingFingerprint(config) { return }
+        engine.state.add(pendingRecordZoneChanges: [.saveRecord(Self.recordID(Self.streamingRecordName))])
+    }
+
+    static func streamingFingerprint(_ c: AppConfig) -> String {
+        "\(c.region)|\(c.myServices.sorted().map(String.init).joined(separator: ","))|\(c.streamingEnabled)|\(c.includeRentBuy)"
+    }
+
+    private func streamingRecord(_ id: CKRecord.ID) -> CKRecord? {
+        guard let paths else { return nil }
+        let c = ConfigStore.load(paths)
+        let r = blankRecord(id, type: "Setting")
+        r["region"] = c.region
+        r["services"] = c.myServices.sorted().map(String.init).joined(separator: ",")
+        r["streamingEnabled"] = c.streamingEnabled ? 1 : 0
+        r["includeRentBuy"] = c.includeRentBuy ? 1 : 0
+        return r
+    }
+
+    private func receiveStreaming(_ record: CKRecord) {
+        guard let paths else { return }
+        var c = ConfigStore.load(paths)
+        if let region = record["region"] as? String, !region.isEmpty { c.region = region }
+        if let services = record["services"] as? String {
+            c.myServices = services.split(separator: ",").compactMap { Int($0) }.sorted()
+        }
+        if let on = record["streamingEnabled"] as? Int { c.streamingEnabled = on != 0 }
+        if let on = record["includeRentBuy"] as? Int { c.includeRentBuy = on != 0 }
+        let print = Self.streamingFingerprint(c)
+        try? db.setMeta("sync_streaming", print)
+        if Self.streamingFingerprint(ConfigStore.load(paths)) == print { return }
+        do {
+            try ConfigStore.save(c, paths)
+            log.info("streaming settings arrived from icloud")
+            onStreamingSettings?(c)
+        } catch {
+            updateStatus { $0.problem = Self.describe(error) }
+        }
+    }
+
+    /// a setting record from icloud: the tmdb key or the streaming settings
+    private func receiveSetting(_ record: CKRecord) {
+        if record.recordID.recordName == Self.streamingRecordName { receiveStreaming(record) } else { receiveKey(record) }
     }
 
     /// sends this device's tmdb key when it is one icloud has not seen from here
@@ -193,6 +252,7 @@ public final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
 
     /// the record to upload for a pending save, or nil when the row is gone (the engine then drops it)
     func record(for id: CKRecord.ID) -> CKRecord? {
+        if id.recordName == Self.streamingRecordName { return streamingRecord(id) }
         if id.recordName == Self.keyRecordName {
             guard let key = localKey() else { return nil }
             let r = blankRecord(id, type: "Setting")
@@ -281,7 +341,7 @@ public final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
             var changes: [RemoteChange] = []
             for m in e.modifications {
                 saveSystemFields(m.record)
-                if m.record.recordType == "Setting" { receiveKey(m.record); continue }
+                if m.record.recordType == "Setting" { receiveSetting(m.record); continue }
                 if let c = Self.change(from: m.record) { changes.append(c) }
             }
             changes += e.deletions.map { .deleted($0.recordID.recordName) }
@@ -297,7 +357,9 @@ public final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
             for record in e.savedRecords {
                 saveSystemFields(record)
                 if record.recordType == "Setting" {
-                    if let key = record.encryptedValues["value"] as? String {
+                    if record.recordID.recordName == Self.streamingRecordName, let paths {
+                        try? db.setMeta("sync_streaming", Self.streamingFingerprint(ConfigStore.load(paths)))
+                    } else if let key = record.encryptedValues["value"] as? String {
                         try? db.setMeta("sync_key", Self.fingerprint(key))
                     }
                     continue
@@ -318,8 +380,8 @@ public final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
                     guard let server = failure.error.serverRecord else { break }
                     saveSystemFields(server)
                     if server.recordType == "Setting" {
-                        // another device saved a key first: use theirs
-                        receiveKey(server)
+                        // another device saved this setting first: use theirs
+                        receiveSetting(server)
                     } else if case .title(let remote)? = Self.change(from: server),
                        let local = try? db.outboxEntry(id.recordName), local.changedAt > remote.modifiedAt {
                         retry.append(.saveRecord(id))
@@ -383,6 +445,7 @@ public final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
         try? db.seedOutbox()
         try? db.setMeta("sync_seeded", "1")
         pushTMDBKey(force: true)
+        pushStreamingSettings()
         pushLocalChanges()
     }
 
