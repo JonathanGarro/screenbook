@@ -1520,4 +1520,21 @@ func makeService(_ mock: MockTransport, _ clock: Clock, config: AppConfig = AppC
         #expect(recent.episodes.first?.latest == "2026-02-08")
         #expect(recent.streaming.isEmpty)
     }
+
+    @Test func aMovieMovesFromTheatersToDigital() async throws {
+        let mock = MockTransport()
+        // in theaters, digital not out yet
+        mock.on("movie/100", Fixture.movie(release: "2026-02-01", digital: "2026-03-01"))
+        // in theaters and then digital, both in the window
+        mock.on("movie/101", Fixture.movie(id: 101, release: "2026-01-15", digital: "2026-02-05"))
+        // in theaters in the window, digital already out before it (an older digital date)
+        mock.on("movie/102", Fixture.movie(id: 102, release: "2026-02-03", digital: "2025-12-01"))
+        let service = try makeService(mock, Clock("2026-02-10"))
+        for id in [100, 101, 102] { try await service.add(SearchResult(id: id, mediaType: "movie")) }
+
+        let recent = try await service.recentActivity(days: 30)
+        let labels = Dictionary(uniqueKeysWithValues: recent.releases.map { ($0.title.tmdbId, $0.label) })
+        #expect(labels == [100: "In theaters", 101: "Digital"])
+        #expect(recent.releases.first { $0.title.tmdbId == 101 }?.date == "2026-02-05")
+    }
 }

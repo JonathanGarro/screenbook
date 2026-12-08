@@ -112,10 +112,11 @@ extension WatchlistService {
         for t in tracked {
             switch t.mediaType {
             case .movie:
-                if inWindow(t.regionReleaseDate) {
-                    out.releases.append(RecentRelease(title: t, date: t.regionReleaseDate!, label: "In theaters"))
-                } else if inWindow(t.digitalReleaseDate) {
+                // out to rent or buy in the window, or in theaters in the window with digital still to come
+                if inWindow(t.digitalReleaseDate) {
                     out.releases.append(RecentRelease(title: t, date: t.digitalReleaseDate!, label: "Digital"))
+                } else if inWindow(t.regionReleaseDate), (t.digitalReleaseDate ?? "9999") > end {
+                    out.releases.append(RecentRelease(title: t, date: t.regionReleaseDate!, label: "In theaters"))
                 }
             case .tv:
                 guard inWindow(t.lastAiredDate), let season = t.lastAiredSeason, let client else { continue }
