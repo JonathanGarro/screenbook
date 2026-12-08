@@ -50,28 +50,6 @@ struct TitleDetailView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .font(.system(size: 15))
         }
-        .toolbar {
-            ToolbarItemGroup {
-                Button {
-                    Task { await model.refresh(title) }
-                } label: {
-                    Label("Refresh", systemImage: "arrow.triangle.2.circlepath")
-                }
-                .help("Refresh this title from TMDB")
-                Button {
-                    Task { await model.setStopped(title, !title.isStopped) }
-                } label: {
-                    Label(title.isStopped ? "Resume" : "Stop", systemImage: title.isStopped ? "play.circle" : "pause.circle")
-                }
-                .help(title.isStopped ? "Resume tracking" : (title.mediaType == .tv ? "Stop watching, keeping your progress" : "Stop tracking, keeping it saved"))
-                Button(role: .destructive) {
-                    model.remove(title)
-                } label: {
-                    Label("Remove", systemImage: "trash")
-                }
-                .help("Remove from watchlist")
-            }
-        }
         .task(id: title.id) {
             if model.config.streamingEnabled && !loadedProviders {
                 providers = await model.providers(title)
@@ -80,11 +58,34 @@ struct TitleDetailView: View {
         }
     }
 
+    private var titleActions: some View {
+        HStack(spacing: 6) {
+            SquircleButton(systemImage: "arrow.triangle.2.circlepath", help: "Refresh this title from TMDB") {
+                Task { await model.refresh(title) }
+            }
+            // a movie is watched or not, so stopping is for shows; a stopped movie can still be resumed
+            if title.mediaType == .tv || title.isStopped {
+                SquircleButton(systemImage: title.isStopped ? "play.fill" : "pause.fill",
+                               help: title.isStopped ? "Resume watching" : "Stop watching, keeping your progress") {
+                    Task { await model.setStopped(title, !title.isStopped) }
+                }
+            }
+            SquircleButton(systemImage: "trash", help: "Remove from watchlist") {
+                model.remove(title)
+            }
+        }
+    }
+
     private var header: some View {
         HStack(alignment: .top, spacing: 18) {
             Poster(url: title.posterURL, width: 120)
             VStack(alignment: .leading, spacing: 8) {
-                Text(title.title).font(.system(size: 28, weight: .bold)).textSelection(.enabled)
+                // the actions for this title sit beside its name; add, which is not about this title, stays in the toolbar
+                HStack(alignment: .center, spacing: 12) {
+                    Text(title.title).font(.system(size: 28, weight: .bold)).textSelection(.enabled)
+                    Spacer(minLength: 0)
+                    titleActions
+                }
                 Text([title.mediaType.label, title.year.map(String.init), title.status].compactMap { $0 }.joined(separator: " · "))
                     .foregroundStyle(.secondary)
 

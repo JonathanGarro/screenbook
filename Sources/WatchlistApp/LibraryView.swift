@@ -13,24 +13,17 @@ struct LibraryList: View {
             VStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 4) {
                     filterLabel("Type")
-                    Picker("Type", selection: $model.libraryType) {
-                        ForEach(LibraryType.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
+                    TabStrip(selection: $model.libraryType,
+                             items: LibraryType.allCases.map { TabItem(value: $0, label: $0.rawValue) })
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     filterLabel("Status")
-                    Picker("Status", selection: $model.libraryStatus) {
-                        ForEach(LibraryStatus.filters) { s in Text(s.rawValue).tag(s) }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .help("Waiting: caught up or not out yet. Watched: done, including your review history. Stopped: paused, progress kept.")
+                    TabStrip(selection: $model.libraryStatus, items: LibraryStatus.filters.map { s in
+                        TabItem(value: s, label: s.rawValue, help: s.help)
+                    })
                 }
                 .padding(.top, 10)
-                TextField("Search library", text: $model.librarySearch)
-                    .textFieldStyle(.roundedBorder)
+                SearchField(prompt: "Search Library", text: $model.librarySearch)
                     .padding(.top, 10)
             }
             .padding(10)
@@ -49,15 +42,16 @@ struct LibraryList: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12)
-                List(entries) { e in
-                    LibraryRow(entry: e, showStatus: !model.librarySearch.trimmingCharacters(in: .whitespaces).isEmpty)
-                        .selectableRow(e.id, selection: $model.selectedTitleID)
-                        .contextMenu { menu(e) }
+                    // lines up with the row text: the stack's 10 point margin plus a row's 10 point inset
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 4)
+                RowStack(ids: entries.map(\.id), selection: $model.selectedTitleID) {
+                    ForEach(entries) { e in
+                        LibraryRow(entry: e, showStatus: !model.librarySearch.trimmingCharacters(in: .whitespaces).isEmpty)
+                            .selectableRow(e.id, selection: $model.selectedTitleID)
+                            .contextMenu { menu(e) }
+                    }
                 }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
-                .arrowSelection(entries.map(\.id), selection: $model.selectedTitleID)
             }
         }
     }

@@ -41,11 +41,34 @@ enum LibraryType: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+/// the tabs across the top of what's new
+enum WhatsNewTab: String, CaseIterable, Identifiable {
+    case episodes = "Episodes", services = "Streaming", upcoming = "Soon"
+    var id: String { rawValue }
+
+    var help: String {
+        switch self {
+        case .episodes: return "Episodes that aired in the last 30 days"
+        case .services: return "Titles that arrived on your streaming services in the last 30 days, and with Include Digital on, movies out to rent or buy"
+        case .upcoming: return "Episodes and releases in the next 30 days"
+        }
+    }
+}
+
 enum LibraryStatus: String, CaseIterable, Identifiable {
     case toWatch = "To Watch", waiting = "Waiting", watched = "Watched", stopped = "Stopped", all = "All"
     var id: String { rawValue }
     /// the library's status filter. to watch has its own sidebar item, so it is not repeated here
     static let filters: [LibraryStatus] = [.all, .waiting, .watched, .stopped]
+
+    var help: String? {
+        switch self {
+        case .waiting: return "Caught up, or not out yet"
+        case .watched: return "Done, including your review history"
+        case .stopped: return "Paused, with progress kept"
+        case .all, .toWatch: return nil
+        }
+    }
 }
 
 /// one row in the library: a watchlist title, or a title known only from your reviews
@@ -105,6 +128,9 @@ final class AppModel {
     var calendarLoading = false
     /// releases, aired episodes, and streaming arrivals from the last 30 days, for What's New
     var recent = RecentActivity()
+    var whatsNewTab: WhatsNewTab = .episodes
+    /// titles on your streaming services as of the last check, with the services' names, for To Watch's filter
+    var onServices: [String: [String]] = [:]
     var libraryType: LibraryType = .all
     /// type filter for the to watch list
     var toWatchType: LibraryType = .all
@@ -214,6 +240,7 @@ final class AppModel {
             seasonsByTitle = seasonMap
             reviews = try service.reviews()
             libraryEntries = buildLibrary()
+            onServices = try service.db.titlesOnServices(config.myServices)
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -900,8 +927,10 @@ final class AppModel {
     func saveConfig(_ new: AppConfig) {
         do {
             try ConfigStore.save(new, paths)
+            let servicesChanged = new.myServices != config.myServices
             config = new
             service?.config = new
+            if servicesChanged, let db = service?.db { onServices = (try? db.titlesOnServices(new.myServices)) ?? [:] }
         } catch {
             errorMessage = error.localizedDescription
         }
