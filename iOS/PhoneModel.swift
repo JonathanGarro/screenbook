@@ -169,9 +169,11 @@ final class PhoneModel {
 
     // lists
 
-    /// shows with unwatched episodes, the most recently aired first
+    /// shows with unwatched episodes and one aired in the last 30 days, the most recently aired first.
+    /// older ones stay in To Watch.
     var newEpisodes: [Title] {
-        titles.filter { !$0.isStopped && (unwatched[$0.id] ?? 0) > 0 }
+        let start = DateText.addDays(today, -30)
+        return titles.filter { !$0.isStopped && (unwatched[$0.id] ?? 0) > 0 && ($0.lastAiredDate ?? "") >= start }
             .sorted { ($0.lastAiredDate ?? "") > ($1.lastAiredDate ?? "") }
     }
 

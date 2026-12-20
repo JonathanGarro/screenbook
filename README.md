@@ -73,7 +73,7 @@ The key is never stored in source. The app and CLI read `TMDB_API_KEY` from the 
 
 The iPhone app is a companion to the Mac app: it covers watching, not writing. Reviews, Obsidian, Insights, and the CLI stay on the Mac.
 
-- **What's New**: shows with unwatched episodes, the most recently aired first, and a **Coming Up** list for the next 60 days. The tab badge counts shows with something new. Pull down to check TMDB.
+- **What's New**: shows with unwatched episodes that aired in the last 30 days, the most recently aired first, and a **Coming Up** list for the next 60 days. The tab badge counts shows with something new. Pull down to check TMDB.
 - **To Watch**: the same list as on the Mac, filtered by All, TV, or Movies.
 - **Library**: every title, with search and a filter menu for status (To Watch, Waiting, Watched, Stopped) and type.
 - **Add** (the search tab): search TMDB and add a title. For a show, pick **Start from the Beginning** or **I'm Caught Up**.
