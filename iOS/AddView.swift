@@ -8,6 +8,7 @@ struct AddView: View {
     @State private var text = ""
     @State private var results: [SearchResult] = []
     @State private var searching = false
+    @FocusState private var searchFocused: Bool
 
     var body: some View {
         List {
@@ -34,6 +35,9 @@ struct AddView: View {
         .navigationDestination(for: SearchResult.self) { r in SearchResultScreen(result: r) }
         .navigationTitle("Add")
         .searchable(text: $text, prompt: "Movies and TV shows")
+        .searchFocused($searchFocused)
+        // the search tab opens ready to type, keyboard up
+        .onAppear { searchFocused = true }
         .task(id: text) {
             // a short pause so typing does not send a request per letter
             try? await Task.sleep(for: .milliseconds(350))
