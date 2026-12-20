@@ -3,20 +3,30 @@
 // build_app.sh uses both forms:
 //   swift make_icon.swift build/AppIcon.iconset          rounded icon for older macos, turned into AppIcon.icns
 //   swift make_icon.swift --full-bleed build/icon.png    edge to edge art that macos 26 masks to its own shape
+// the iphone icon's dark and tinted home screen looks, written into its asset catalog by hand:
+//   swift make_icon.swift --full-bleed --dark iOS/Assets.xcassets/AppIcon.appiconset/icon-dark.png
+//   swift make_icon.swift --full-bleed --tinted iOS/Assets.xcassets/AppIcon.appiconset/icon-tinted.png
 
 import AppKit
 import CoreGraphics
 
 // config
 
-let args = CommandLine.arguments.dropFirst().filter { $0 != "--full-bleed" }
+let args = CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("--") }
 let fullBleed = CommandLine.arguments.contains("--full-bleed")
+// dark: no background, ios puts its own dark one behind. tinted: grayscale on black, ios colors it by brightness
+let dark = CommandLine.arguments.contains("--dark")
+let tinted = CommandLine.arguments.contains("--tinted")
 let outDir = args.first ?? (fullBleed ? "build/icon.png" : "build/AppIcon.iconset")
 let canvas: CGFloat = 1024
 // a purple gradient, close to obsidian's, behind a cream ticket
 let top = (r: 124, g: 110, b: 242)
 let bottom = (r: 46, g: 36, b: 122)
-let paper = CGColor(srgbRed: 250 / 255, green: 246 / 255, blue: 238 / 255, alpha: 1)
+let paper = tinted ? CGColor(gray: 0.72, alpha: 1)
+    : dark ? CGColor(srgbRed: 222 / 255, green: 216 / 255, blue: 236 / 255, alpha: 1)
+    : CGColor(srgbRed: 250 / 255, green: 246 / 255, blue: 238 / 255, alpha: 1)
+// the tear line and play symbol printed on the ticket
+let ink = tinted ? CGColor(gray: 0, alpha: 1) : rgb(bottom)
 
 func rgb(_ c: (r: Int, g: Int, b: Int)) -> CGColor {
     CGColor(srgbRed: CGFloat(c.r) / 255, green: CGFloat(c.g) / 255, blue: CGFloat(c.b) / 255, alpha: 1)
@@ -56,7 +66,7 @@ func drawStub(_ ctx: CGContext) {
     // perforated tear line below the notch
     ctx.saveGState()
     let tearY: CGFloat = 350
-    ctx.setStrokeColor(rgb(bottom).copy(alpha: 0.35)!)
+    ctx.setStrokeColor(ink.copy(alpha: 0.35)!)
     ctx.setLineWidth(14)
     ctx.setLineCap(.round)
     ctx.setLineDash(phase: 0, lengths: [0.1, 36])
@@ -78,8 +88,8 @@ func drawStub(_ ctx: CGContext) {
     play.addLine(to: CGPoint(x: cx + w / 2, y: cy))
     play.closeSubpath()
     ctx.addPath(play)
-    ctx.setFillColor(rgb(bottom))
-    ctx.setStrokeColor(rgb(bottom))
+    ctx.setFillColor(ink)
+    ctx.setStrokeColor(ink)
     ctx.setLineWidth(48)
     ctx.drawPath(using: .fillStroke)
     ctx.restoreGState()
@@ -92,7 +102,13 @@ func drawIcon(_ ctx: CGContext) {
 
     if fullBleed {
         // edge to edge; macos 26 masks it to its own shape and adds its own shadow
-        drawBackground(ctx, in: CGRect(x: 0, y: 0, width: canvas, height: canvas))
+        let full = CGRect(x: 0, y: 0, width: canvas, height: canvas)
+        if tinted {
+            ctx.setFillColor(CGColor(gray: 0, alpha: 1))
+            ctx.fill(full)
+        } else if !dark {
+            drawBackground(ctx, in: full)
+        }
         drawStub(ctx)
         return
     }
