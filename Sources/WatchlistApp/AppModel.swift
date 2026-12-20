@@ -128,6 +128,11 @@ final class AppModel {
     var calendarLoading = false
     /// releases, aired episodes, and streaming arrivals from the last 30 days, for What's New
     var recent = RecentActivity()
+    /// What's New's episodes: shows aired in the last 30 days, less the ones you are caught up on. this reads
+    /// the live state, so marking the last episode watched takes a show off at once.
+    var newEpisodes: [RecentEpisodes] {
+        recent.episodes.filter { (unwatched[$0.title.id] ?? 0) > 0 }
+    }
     var whatsNewTab: WhatsNewTab = .episodes
     /// titles on your streaming services as of the last check, with the services' names, for To Watch's filter
     var onServices: [String: [String]] = [:]
@@ -462,8 +467,8 @@ final class AppModel {
     func count(for item: SidebarItem) -> Int? {
         switch item {
         case .whatsNew:
-            guard let report else { return nil }
-            let n = report.releasedMovies.count + report.newEpisodeShows.count + report.newlyStreaming.count
+            // the shows on its Episodes tab, like the tab badge on the iphone
+            let n = newEpisodes.count
             return n > 0 ? n : nil
         case .unwatched:
             let n = items(for: .unwatched).count
@@ -495,7 +500,8 @@ final class AppModel {
         if config.notifyNewEpisodes || config.notifyMovieReleases {
             await Notifier.requestAuthorization()
         }
-        guard config.checkOnLaunch, hasKey, !titles.isEmpty else { return }
+        // without a check, still fill What's New so its sidebar count shows before you open it
+        guard config.checkOnLaunch, hasKey, !titles.isEmpty else { await loadCalendar(); return }
         await check()
     }
 

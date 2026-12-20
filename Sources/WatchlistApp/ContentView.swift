@@ -447,10 +447,7 @@ struct WhatsNewList: View {
 
     // what you are caught up on drops out: shows with nothing unwatched, and movies you have watched.
     // these read the live state, so marking the last episode watched takes a show off at once.
-
-    private var newEpisodes: [RecentEpisodes] {
-        model.recent.episodes.filter { (model.unwatched[$0.title.id] ?? 0) > 0 }
-    }
+    private var newEpisodes: [RecentEpisodes] { model.newEpisodes }
 
     private var newOnServices: [RecentStreaming] {
         model.recent.streaming.filter { !caughtUp(current($0.title)) }
