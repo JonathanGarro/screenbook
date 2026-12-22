@@ -167,7 +167,7 @@ themes:
   - "[[Artificial Intelligence]]"
 ```
 
-- The choices are the notes in the index folder with `type: Genre` or `type: Theme`. **New Genre...** and **New Theme...** add one, and its hub note is created when you send the review. A name already used by another note in the vault is refused, since links go by name.
+- The choices are the notes in the index folder with `type: Genre` or `type: Theme`. **New Genre...** and **New Theme...** add one, and its hub note is created when you send the review. If your hubs of that type share the same text below the title, such as an embedded table, the new one starts with it too. A name already used by another note in the vault is refused, since links go by name.
 - **Genres** of a new review are filled in from TMDB. Drama and TV Movie are left out, because they fit too many titles to say much, and so are the News, Reality, Soap, and Talk TV genres. TMDB's combined TV genres (such as Sci-Fi & Fantasy) are left for you to settle with a click.
 - **Themes** are yours to pick. Ones that match TMDB's keywords for the title are suggested, never added on their own.
 - A show's genres and themes go on its index note, so every season shares them. A series linked to a wider franchise (WandaVision to Marvel) keeps its own.

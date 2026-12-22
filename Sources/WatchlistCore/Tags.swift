@@ -192,9 +192,16 @@ extension ObsidianNote {
         return "---\n" + props.flatMap(\.lines).joined(separator: "\n") + "\n---\n" + (hadFrontmatter ? body : text)
     }
 
-    /// a genre or theme hub in the same minimal style as a show's index note
-    static func hubNote(name: String, type: String) -> String {
-        "---\ntype: \(type)\n---\n# \(name)\n"
+    /// a genre or theme hub in the same minimal style as a show's index note, with any shared text below the title
+    static func hubNote(name: String, type: String, body: String = "") -> String {
+        "---\ntype: \(type)\n---\n# \(name)\n" + (body.isEmpty ? "" : "\n\(body)\n")
+    }
+
+    /// what a hub note says below its title
+    static func hubBody(_ text: String) -> String {
+        var lines = parse(text).body.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: "\n")
+        if lines.first?.hasPrefix("# ") == true { lines.removeFirst() }
+        return lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// the note name inside a connected_to value, without its folder or alias
@@ -279,6 +286,20 @@ extension WatchlistService {
         return "Your vault already has a note with that name: \(ObsidianNote.relative(taken, to: vault) ?? clean)"
     }
 
+    /// text most hubs of a type share, such as an embedded table, for new hubs to start with. it has to be word
+    /// for word the same in at least two, so notes written in one hub are never copied into another.
+    func sharedHubBody(type: String, vault: URL) -> String {
+        var counts: [String: Int] = [:]
+        for url in NoteRename.vaultNotes(vault.appendingPathComponent(indexFolder)) {
+            guard let text = try? String(contentsOf: url, encoding: .utf8),
+                  let p = ObsidianNote.parse(text).properties.first(where: { $0.key == "type" }),
+                  ObsidianNote.scalar(p.value) == type else { continue }
+            let body = ObsidianNote.hubBody(text)
+            if !body.isEmpty { counts[body, default: 0] += 1 }
+        }
+        return counts.filter { $0.value > 1 }.max { ($0.value, $1.key) < ($1.value, $0.key) }?.key ?? ""
+    }
+
     /// creates the hub notes these tags link to, when they are missing
     func createHubs(for tags: NoteTags, vault: URL) throws {
         let folder = vault.appendingPathComponent(indexFolder)
@@ -287,7 +308,8 @@ extension WatchlistService {
                 let url = folder.appendingPathComponent(ObsidianNote.filename(name) + ".md")
                 if FileManager.default.fileExists(atPath: url.path) { continue }
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                try ObsidianNote.hubNote(name: name, type: type).write(to: url, atomically: true, encoding: .utf8)
+                let body = sharedHubBody(type: type, vault: vault)
+                try ObsidianNote.hubNote(name: name, type: type, body: body).write(to: url, atomically: true, encoding: .utf8)
             }
         }
     }

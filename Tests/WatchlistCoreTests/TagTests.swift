@@ -86,6 +86,20 @@ import Testing
         #expect(try s.knownTags(vault: root) == NoteTags(genres: ["Horror"], themes: ["Cults", "Heist", "Time Travel"]))
     }
 
+    @Test func newHubsStartWithTheTextOthersShare() async throws {
+        let table = "![[Titles.base]]"
+        let root = try vault(["Index/Heist.md": "---\ntype: Theme\n---\n# Heist\n\n\(table)\n",
+                              "Index/Time Travel.md": "---\ntype: Theme\n---\n# Time Travel\n\n\(table)\n",
+                              "Index/Satire.md": "---\ntype: Theme\n---\n# Satire\n\nMy own notes.\n",
+                              "Index/Horror.md": "---\ntype: Genre\n---\n# Horror\n\nOnly here.\n"]), s = try service()
+        var r = Review(tmdbId: 1, mediaType: .movie, noteTitle: "A")
+        r.tagEdits = TagEdits(base: NoteTags(), mine: NoteTags(genres: ["Noir"], themes: ["Cults"]))
+        _ = try await s.sendReview(r, vault: root)
+        #expect(try read(root, "Index/Cults.md") == "---\ntype: Theme\n---\n# Cults\n\n\(table)\n")
+        // one hub's own text is not shared text
+        #expect(try read(root, "Index/Noir.md") == "---\ntype: Genre\n---\n# Noir\n")
+    }
+
     @Test func showTagsGoOnTheIndexNote() async throws {
         let root = try vault(["Index/Silo.md": "---\ntype: Television\nthemes:\n  - \"[[Heist]]\"\n---\n# Silo\n\nMine.\n"]), s = try service()
         var r = Review(tmdbId: 2, mediaType: .tv, season: 2, noteTitle: "Silo - Season 2", connectedTo: "Index/Silo|Silo")
