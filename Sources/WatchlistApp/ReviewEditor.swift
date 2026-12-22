@@ -23,6 +23,8 @@ struct ReviewEditor: View {
     @State private var tags = NoteTags()
     @State private var savedTags = NoteTags()
     @State private var suggestions: TagSuggestions?
+    /// notes the review text could link to
+    @State private var titleTargets: [TitleTarget] = []
 
     private var finishedBinding: Binding<Date> {
         Binding(
@@ -80,6 +82,7 @@ struct ReviewEditor: View {
             .formStyle(.columns)
 
             Text("Review").font(.headline)
+            TitleLinkBar(text: $review.body, targets: titleTargets, excluding: WatchlistService.ownTitles(review))
             TextEditor(text: $review.body)
                 .font(.body)
                 .scrollContentBackground(.hidden)
@@ -149,6 +152,7 @@ struct ReviewEditor: View {
                     pulledFromNote = state == .inSync
                 }
             }
+            titleTargets = await model.titleTargets()
             await loadTags()
             if review.mediaType == .movie && model.hasOMDbKey && !loadedExternal {
                 external = await model.externalRatings(review)

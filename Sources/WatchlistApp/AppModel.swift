@@ -906,6 +906,12 @@ final class AppModel {
         return try? await service.tagSuggestions(for: r, themes: themes)
     }
 
+    /// notes a review could link to; empty when there is no vault
+    func titleTargets() async -> [TitleTarget] {
+        guard let service else { return [] }
+        return (try? await Task.detached { try service.titleTargets() }.value) ?? []
+    }
+
     func newTagProblem(_ name: String) async -> String? {
         guard let service else { return "The library is not open." }
         do {

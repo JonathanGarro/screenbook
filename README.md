@@ -109,6 +109,7 @@ Write reviews in Screenbook and send them to an Obsidian vault as notes.
 - **Movies** are reviewed one to one. Click **Mark Watched** on a movie (the date is editable), then **Write Review**.
 - **Shows** are reviewed by season. In a show's episode list, pick the season and click **Review Season**.
 - The editor has the note title, a half-star rating, finished date, rewatch, connected to, and a series index for movies, plus genres and themes when a show index folder is set. The finished date defaults to the day you marked the movie watched, or the day you checked off the season's last episode.
+- **Link to** appears above the review text when it mentions another title in your movie, TV, or show index folder. Click one to turn its first mention into an Obsidian link, or the x to leave it. One-word titles such as *Us* are only offered in italics or quotes, or when capitalized inside a sentence.
 - **Save Draft** keeps it in Screenbook (Reviews in the sidebar). **Send to Obsidian** writes the note; sending again updates it. If a note with that name already exists, or you edited the sent note in Obsidian, Screenbook asks before replacing it.
 
 Notes look like this:
