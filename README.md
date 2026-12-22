@@ -108,7 +108,7 @@ Write reviews in Screenbook and send them to an Obsidian vault as notes.
 
 - **Movies** are reviewed one to one. Click **Mark Watched** on a movie (the date is editable), then **Write Review**.
 - **Shows** are reviewed by season. In a show's episode list, pick the season and click **Review Season**.
-- The editor has the note title, a half-star rating, finished date, rewatch, connected to, and a series index for movies. The finished date defaults to the day you marked the movie watched, or the day you checked off the season's last episode.
+- The editor has the note title, a half-star rating, finished date, rewatch, connected to, and a series index for movies, plus genres and themes when a show index folder is set. The finished date defaults to the day you marked the movie watched, or the day you checked off the season's last episode.
 - **Save Draft** keeps it in Screenbook (Reviews in the sidebar). **Send to Obsidian** writes the note; sending again updates it. If a note with that name already exists, or you edited the sent note in Obsidian, Screenbook asks before replacing it.
 
 Notes look like this:
@@ -145,6 +145,7 @@ Setup is in Settings, Obsidian Reviews:
 - **Vault**: defaults to the vault Obsidian has open; choose another if needed.
 - **Movie folder**, **TV season folder**: relative to the vault (defaults `Film` and `Television`).
 - **Show index folder**: if set, a minimal index note (`type: Television`, `# Show`) is created there when a season links to a show that has none.
+  Genres and themes also link to hub notes in this folder; leave it empty to turn them off.
 - **OMDb key** (optional, free at omdbapi.com): fills `imdb_rating`, `imdb_votes`, `metascore`, `rotten_tomatoes`, and `my_rating_delta` (rating x 20 minus the Rotten Tomatoes percentage). Without it those fields are left blank. `imdb_id` and `imdb_link` come from TMDB either way. The key is stored as `OMDB_API_KEY` in the same `.env` file.
 
 ### Editing in Obsidian
@@ -154,6 +155,23 @@ The note is the master copy. Screenbook syncs on launch, whenever you switch bac
 - If you also saved unsent edits in Screenbook (Save Draft on a sent review), the review is marked **Changed in both**; open it and choose **Use Obsidian Version** or **Keep Mine**.
 - A review whose note was deleted is marked **Note missing**, with **Locate Note...** and **Remove from Screenbook**. Nothing is deleted automatically.
 - Renames and moves are followed through `watchlist_id`.
+
+### Genres and themes
+
+With a show index folder set, the editor has two more fields, saved as lists of links in the note:
+
+```
+genre:
+  - "[[Science Fiction]]"
+themes:
+  - "[[Artificial Intelligence]]"
+```
+
+- The choices are the notes in the index folder with `type: Genre` or `type: Theme`. **New Genre...** and **New Theme...** add one, and its hub note is created when you send the review. A name already used by another note in the vault is refused, since links go by name.
+- **Genres** of a new review are filled in from TMDB. Drama and TV Movie are left out, because they fit too many titles to say much, and so are the News, Reality, Soap, and Talk TV genres. TMDB's combined TV genres (such as Sci-Fi & Fantasy) are left for you to settle with a click.
+- **Themes** are yours to pick. Ones that match TMDB's keywords for the title are suggested, never added on their own.
+- A show's genres and themes go on its index note, so every season shares them. A series linked to a wider franchise (WandaVision to Marvel) keeps its own.
+- Sending adds and removes only what you changed, so edits made in Obsidian meanwhile are kept.
 
 ### Consistent properties
 
@@ -255,7 +273,7 @@ Open `watchlist.db` in any SQLite client.
 - `titles`: `tmdb_id`, `media_type` ('movie' or 'tv'), `title`, `year`, `region_release_date`, `added_on`, plus `digital_release_date`, `status`, `overview`, `poster_path`, `last_aired_season/episode/date`, `next_air_season/episode/date`, `seen_season/episode` (the latest aired episode at the previous check), `release_flagged` (movie release already reported), `last_refreshed`, `watched_on` (movies), `all_available` (tv streaming drop override), `stopped_on` (stopped watching; progress kept). Primary key is (`tmdb_id`, `media_type`).
 - `watched_episodes`: `tmdb_id`, `season`, `episode`, `watched_on`.
 - `seasons`: `tmdb_id`, `season_number`, `episode_count`, `air_date`, `name`. Copied from the series details call; used to work out which episodes have aired.
-- `reviews`: `tmdb_id`, `media_type`, `season` (0 for movies), `note_title`, `rating`, `finished_on`, `body`, `rewatch`, `connected_to`, `series_index`, `exported_at`, `export_path`, `updated_at`, `local_edits` (saved in Screenbook since the last send).
+- `reviews`: `tmdb_id`, `media_type`, `season` (0 for movies), `note_title`, `rating`, `finished_on`, `body`, `rewatch`, `connected_to`, `series_index`, `exported_at`, `export_path`, `updated_at`, `local_edits` (saved in Screenbook since the last send), `tag_edits` (genre and theme choices not sent yet, as JSON).
 - `api_cache`: `cache_key` (path plus sorted query, never the key), `body` (raw JSON), `fetched_at`.
 - `streaming_seen`: `tmdb_id`, `media_type`, `provider_id`, `announced_on`, `provider_name`. Which of your services each title was on at the last look, so arrivals are announced once (provider 0 marks a title that has been looked up); announced arrivals keep their day and service for What's New. Kept per device, not synced.
 - `chats`: saved Ask Claude conversations: `id`, `title`, `renamed` (named by you, so the automatic name never replaces it), `system` (the profile prompt the chat started with), `messages` (the API conversation as JSON), `items` (the bubbles on screen), `created_at`, `updated_at`. Kept per device, not synced.

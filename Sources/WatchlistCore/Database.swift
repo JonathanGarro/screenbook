@@ -153,6 +153,9 @@ public final class Database: @unchecked Sendable {
         if !reviewCols.contains("local_edits") {
             try exec("alter table reviews add column local_edits integer not null default 0;")
         }
+        if !reviewCols.contains("tag_edits") {
+            try exec("alter table reviews add column tag_edits text;")
+        }
         if !cols.contains("stopped_on") {
             try exec("alter table titles add column stopped_on text;")
         }
@@ -414,13 +417,14 @@ extension Database {
     public func upsertReview(_ r: Review) throws {
         try execute("""
             insert or replace into reviews (tmdb_id, media_type, season, note_title, rating, finished_on, body,
-                rewatch, connected_to, series_index, exported_at, export_path, updated_at, local_edits)
-            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                rewatch, connected_to, series_index, exported_at, export_path, updated_at, local_edits, tag_edits)
+            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, [
                 .of(r.tmdbId), .text(r.mediaType.rawValue), .of(r.season), .text(r.noteTitle),
                 r.rating.map { .double($0) } ?? .null, .of(r.finishedOn), .text(r.body), .of(r.rewatch),
                 .of(r.connectedTo), .of(r.seriesIndex), .of(r.exportedAt), .of(r.exportPath), .text(r.updatedAt),
                 .of(r.localEdits),
+                .of(r.tagEdits.flatMap { try? JSONEncoder().encode($0) }.map { String(decoding: $0, as: UTF8.self) }),
             ])
     }
 
@@ -464,6 +468,7 @@ extension Database {
             updatedAt: r.string("updated_at") ?? ""
         )
         review.localEdits = r.bool("local_edits")
+        review.tagEdits = r.string("tag_edits").flatMap { try? JSONDecoder().decode(TagEdits.self, from: Data($0.utf8)) }
         return review
     }
 }

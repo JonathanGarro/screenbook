@@ -314,9 +314,9 @@ public enum ObsidianNote {
                 out += p.lines
             }
         }
-        for p in old.properties where !used.contains(p.key) {
-            out += p.lines
-        }
+        // other properties go before watchlist_id, which stays last
+        let extra = old.properties.filter { !used.contains($0.key) }.flatMap(\.lines)
+        out.insert(contentsOf: extra, at: out.lastIndex { $0.hasPrefix("\(idKey):") } ?? out.count)
         out.append("---")
         return out.joined(separator: "\n") + "\n" + gen.body.drop(while: { $0 == "\n" })
     }
@@ -634,18 +634,31 @@ extension WatchlistService {
             // keep property values watchlist would leave blank, and any properties it does not manage
             text = ObsidianNote.merge(generated: text, existing: existing, rating: review.rating)
         }
+        let show = showNote(for: review, vault: vault)
+        let edits = tagsEnabled ? review.tagEdits : nil
+        if let edits, show == nil {
+            text = ObsidianNote.setTags(text, edits.applied(to: ObsidianNote.tags(in: text)))
+        }
         try text.write(to: url, atomically: true, encoding: .utf8)
 
         // create the show index note the season links to, if index notes are enabled and it is missing
         let indexFolder = config.obsidianIndexFolder.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
-        if review.mediaType == .tv, !indexFolder.isEmpty,
-           let link = ObsidianNote.wikiLink(review.connectedTo) {
-            let name = String(link.dropFirst(2).dropLast(2)).components(separatedBy: "|")[0]
-            let indexURL = vault.appendingPathComponent(indexFolder).appendingPathComponent(ObsidianNote.filename(name) + ".md")
+        if review.mediaType == .tv, !indexFolder.isEmpty, let name = ObsidianNote.linkedName(review.connectedTo) {
+            let indexURL = vault.appendingPathComponent(indexFolder).appendingPathComponent(name + ".md")
             if !fm.fileExists(atPath: indexURL.path) {
                 try fm.createDirectory(at: indexURL.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try ObsidianNote.indexNote(name: name).write(to: indexURL, atomically: true, encoding: .utf8)
             }
+        }
+
+        // a show's genres and themes go on its index note, once for every season
+        if let edits {
+            if let show {
+                let old = try String(contentsOf: show, encoding: .utf8)
+                let new = ObsidianNote.setTags(old, edits.applied(to: ObsidianNote.tags(in: old)))
+                if new != old { try new.write(to: show, atomically: true, encoding: .utf8) }
+            }
+            try createHubs(for: edits.mine, vault: vault)
         }
 
         // sending a movie review means you watched it
@@ -656,6 +669,7 @@ extension WatchlistService {
 
         var saved = review
         saved.localEdits = false
+        saved.tagEdits = nil
         saved.exportPath = relative
         saved.exportedAt = DateText.timestamp(Date().addingTimeInterval(1))
         try saveReview(saved)

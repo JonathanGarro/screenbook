@@ -18,6 +18,11 @@ struct ReviewEditor: View {
     @State private var syncState: ReviewSyncState = .inSync
     @State private var pulledFromNote = false
     @State private var loadedExternal = false
+    /// genres and themes: what the note has, what is chosen here, and the choices as last saved
+    @State private var tagContext: TagContext?
+    @State private var tags = NoteTags()
+    @State private var savedTags = NoteTags()
+    @State private var suggestions: TagSuggestions?
 
     private var finishedBinding: Binding<Date> {
         Binding(
@@ -70,6 +75,7 @@ struct ReviewEditor: View {
                 if review.mediaType == .movie {
                     TextField("Series index", text: seriesIndexText, prompt: Text("Optional number"))
                 }
+                if let context = tagContext { tagFields(context) }
             }
             .formStyle(.columns)
 
@@ -80,7 +86,7 @@ struct ReviewEditor: View {
                 .padding(6)
                 .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: .textBackgroundColor)))
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary))
-                .frame(minHeight: 260)
+                .frame(minHeight: 140)
 
             Text("Saves to \(ObsidianNote.relativePath(review, config: model.config))")
                 .font(.caption)
@@ -116,7 +122,7 @@ struct ReviewEditor: View {
                     Button(hasEdits ? "Cancel" : "Close") { dismiss() }
                         .keyboardShortcut(.cancelAction)
                     Button("Save Draft") {
-                        model.saveReview(review)
+                        model.saveReview(withTags)
                         dismiss()
                     }
                     .disabled(!hasEdits && model.hasSavedReview(review))
@@ -130,7 +136,7 @@ struct ReviewEditor: View {
             }
         }
         .padding(20)
-        .frame(width: 640, height: 720)
+        .frame(width: 640, height: 760)
         .task {
             if baseline == nil && model.hasSavedReview(review) { baseline = review }
             if review.isSent {
@@ -143,6 +149,7 @@ struct ReviewEditor: View {
                     pulledFromNote = state == .inSync
                 }
             }
+            await loadTags()
             if review.mediaType == .movie && model.hasOMDbKey && !loadedExternal {
                 external = await model.externalRatings(review)
                 loadedExternal = true
@@ -176,6 +183,7 @@ struct ReviewEditor: View {
                         baseline = synced
                         syncState = state
                         pulledFromNote = true
+                        await loadTags()
                     }
                 }
                 Button("Keep Mine") { syncState = .inSync }
@@ -230,6 +238,49 @@ struct ReviewEditor: View {
         }
     }
 
+    @ViewBuilder
+    private func tagFields(_ context: TagContext) -> some View {
+        // tmdb's genres are only offered while the note has none; after that the note's own are the answer
+        let offerGenres = context.current.genres.isEmpty
+        LabeledContent("Genres") {
+            TagField(kind: "Genre", names: $tags.genres, known: context.known.genres,
+                     suggested: offerGenres ? suggestions?.genres ?? [] : [],
+                     choices: offerGenres ? suggestions?.choices ?? [] : [], problem: model.newTagProblem)
+        }
+        LabeledContent("Themes") {
+            VStack(alignment: .leading, spacing: 4) {
+                TagField(kind: "Theme", names: $tags.themes, known: context.known.themes,
+                         suggested: suggestions?.themes ?? [], problem: model.newTagProblem)
+                if context.onShowNote {
+                    Text("Genres and themes are saved on the show's note, for every season.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    /// reads the note's genres and themes, puts unsent choices on top, and fills a new review's genres from tmdb
+    private func loadTags() async {
+        guard let context = await model.tagContext(review) else { return }
+        tags = review.tagEdits?.applied(to: context.current) ?? context.current
+        savedTags = tags
+        tagContext = context
+        if suggestions == nil { suggestions = await model.tagSuggestions(review, themes: context.known.themes) }
+        if !review.isSent, review.tagEdits == nil, context.current.genres.isEmpty, tags.genres.isEmpty,
+           let found = suggestions?.genres {
+            tags.genres = found
+            savedTags.genres = found
+        }
+    }
+
+    /// the review with its genre and theme choices, ready to save or send
+    private var withTags: Review {
+        guard let context = tagContext else { return review }
+        var r = review
+        r.tagEdits = tags == context.current ? nil : TagEdits(base: context.current, mine: tags)
+        return r
+    }
+
     private var justSent: Bool { sentURL != nil }
 
     /// true when the fields differ from the last saved, sent, or synced version
@@ -237,7 +288,7 @@ struct ReviewEditor: View {
         guard let b = baseline else { return true }
         return b.noteTitle != review.noteTitle || b.rating != review.rating || b.finishedOn != review.finishedOn
             || b.body != review.body || b.rewatch != review.rewatch || (b.connectedTo ?? "") != (review.connectedTo ?? "")
-            || b.seriesIndex != review.seriesIndex
+            || b.seriesIndex != review.seriesIndex || tags != savedTags
     }
 
     private var conflictTitle: String {
@@ -280,6 +331,7 @@ struct ReviewEditor: View {
             review = try model.relinkNote(review, file: url)
             baseline = review
             syncState = .inSync
+            Task { await loadTags() }
         } catch {
             self.error = error.localizedDescription
         }
@@ -290,9 +342,10 @@ struct ReviewEditor: View {
         error = nil
         defer { sending = false }
         do {
-            let result = try await model.sendReview(review, overwrite: overwrite)
+            let result = try await model.sendReview(withTags, overwrite: overwrite)
             review = result.review
             baseline = result.review
+            await loadTags()
             sentURL = result.url
         } catch let e as ReviewError {
             if case .noteExists = e { conflict = e } else { error = e.localizedDescription }

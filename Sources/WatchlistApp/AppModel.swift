@@ -895,6 +895,26 @@ final class AppModel {
         return try? await service.externalRatings(tmdbId: r.tmdbId).ratings
     }
 
+    /// the genres and themes a review's note has, and the ones to pick from. nil when no index folder is set.
+    func tagContext(_ r: Review) async -> TagContext? {
+        guard let service else { return nil }
+        return try? await Task.detached { try service.tagContext(for: r) }.value
+    }
+
+    func tagSuggestions(_ r: Review, themes: [String]) async -> TagSuggestions? {
+        guard let service else { return nil }
+        return try? await service.tagSuggestions(for: r, themes: themes)
+    }
+
+    func newTagProblem(_ name: String) async -> String? {
+        guard let service else { return "The library is not open." }
+        do {
+            return try await Task.detached { try service.newTagProblem(name) }.value
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
     var hasClaudeKey: Bool { APIKeyStore.resolve(paths, name: Claude.keyName) != nil }
 
     func saveClaudeKey(_ key: String) {

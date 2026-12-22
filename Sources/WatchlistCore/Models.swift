@@ -172,6 +172,8 @@ public struct Review: Codable, Hashable, Identifiable, Sendable {
     public var updatedAt: String
     /// saved in watchlist after it was last sent, so the note does not have these edits yet
     public var localEdits: Bool = false
+    /// genre and theme choices not sent to the note yet; nil when there are none
+    public var tagEdits: TagEdits?
 
     public var id: String { "\(mediaType.rawValue)-\(tmdbId)-\(season)" }
     public var isSent: Bool { exportPath != nil }

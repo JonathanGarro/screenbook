@@ -91,12 +91,17 @@ extension WatchlistService {
         let noteChanged = modified.timeIntervalSince(sentAt) > Self.syncSlack
         let localChanged = r.localEdits
 
-        let fromNote = reviewFromNote(r, text: text, relativePath: path)
+        var fromNote = reviewFromNote(r, text: text, relativePath: path)
+        // choosing the note's version drops unsent genre and theme choices too
+        if force { fromNote.tagEdits = nil }
         if Self.sameContent(fromNote, r) {
+            // only genre or theme choices are waiting to be sent; keep them pending
+            if localChanged && r.tagEdits != nil && !force { return (r, .inSync, false) }
             // same content; refresh the baseline so later edits compare against now
-            if noteChanged || localChanged { try storeSynced(r, at: max(modified, Date())) }
             var clean = r
             clean.localEdits = false
+            if force { clean.tagEdits = nil }
+            if noteChanged || localChanged { try storeSynced(clean, at: max(modified, Date())) }
             return (clean, .inSync, false)
         }
         if !noteChanged && !force {

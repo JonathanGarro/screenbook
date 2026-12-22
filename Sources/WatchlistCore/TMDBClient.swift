@@ -174,6 +174,7 @@ public struct TVDetails: Decodable, Sendable {
     public let inProduction: Bool?
     /// e.g. "Scripted", "Miniseries", "Documentary"
     public let type: String?
+    public let genres: [Genre]?
     public let numberOfSeasons: Int?
     public let overview: String?
     public let posterPath: String?
@@ -389,6 +390,15 @@ public actor TMDBClient {
     public func season(_ id: Int, _ season: Int, ttl: TimeInterval = CacheTTL.season) async throws -> SeasonDetails {
         let data = try await get("tv/\(id)/season/\(season)", query: ["language": "en-US"], ttl: ttl)
         return try decode(SeasonDetails.self, data)
+    }
+
+    /// tmdb's keywords for a title, such as "time travel"
+    public func keywords(_ type: MediaType, _ id: Int) async throws -> [String] {
+        struct Keyword: Decodable { let name: String }
+        // movies list them under keywords, shows under results
+        struct Response: Decodable { let keywords: [Keyword]?; let results: [Keyword]? }
+        let r = try decode(Response.self, try await get("\(type.rawValue)/\(id)/keywords", ttl: CacheTTL.providers))
+        return (r.keywords ?? r.results ?? []).map(\.name)
     }
 
     /// watch providers for one region (justwatch data). nil when tmdb has nothing for the region.
