@@ -62,7 +62,7 @@ struct ContentView: View {
                 } else if model.selection == .reviews {
                     ReviewsList()
                 } else if model.selection == .insights {
-                    InsightsTable()
+                    if model.insightMode == .taste { TasteTitles() } else { InsightsTable() }
                 } else if model.selection == .chat {
                     ChatSidebar()
                 } else {

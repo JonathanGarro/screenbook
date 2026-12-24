@@ -343,7 +343,7 @@ final class ChatModel {
         let mine = Set(app.config.myServices)
         let services = mine.isEmpty ? [] : await app.streamingServices().filter { mine.contains($0.providerId) }.map(\.providerName)
         return TasteProfile.systemPrompt(reviews: app.reviews, watchlist: watchlist, services: services,
-                                         region: app.config.region, today: app.today)
+                                         region: app.config.region, today: app.today, taste: await app.currentTaste())
     }
 
     // tools
@@ -358,12 +358,16 @@ final class ChatModel {
         return [
             tool("search_tmdb", "Search TMDB for movies and TV shows by title. Returns ids, years, short overviews, and whether each is already on the user's watchlist or rated.",
                  ["query": ["type": "string", "description": "A title or partial title"]], ["query"]),
-            tool("title_details", "Details for one movie or show: overview, genres, status, seasons, and the user's own status and ratings for it.",
+            tool("title_details", "Details for one movie or show: overview, genres and likely themes under the user's own names for them, status, seasons, and the user's own status and ratings for it.",
                  ["tmdb_id": id, "media_type": type], ["tmdb_id", "media_type"]),
             tool("where_to_watch", "Where a title streams, rents, or sells in the user's region, marking the services the user pays for.",
                  ["tmdb_id": id, "media_type": type], ["tmdb_id", "media_type"]),
             tool("read_review", "The user's own written review of a title they rated. For a show, pass season to pick one season's review.",
                  ["tmdb_id": id, "media_type": type, "season": ["type": "integer", "description": "Season number, for TV"]], ["tmdb_id", "media_type"]),
+            tool("ratings_by_tag", "The user's rated titles that have all of the given genres and themes, with the exact average and count. A show counts once, at the average of its seasons.",
+                 ["genres": ["type": "array", "items": ["type": "string"], "description": "Genre names as in the rankings"],
+                  "themes": ["type": "array", "items": ["type": "string"], "description": "Theme names as in the rankings"],
+                  "media_type": type], []),
             tool("show_recommendations", "Show the user up to four recommended titles as cards with posters, an add button on each, and a Show more button. Use this for every recommendation of specific titles instead of listing them in text.",
                  ["picks": ["type": "array", "maxItems": 4, "description": "One to four picks, best first",
                             "items": ["type": "object",
@@ -413,6 +417,14 @@ final class ChatModel {
                     o = ["title": t.name, "media_type": "tv", "status": t.status ?? "", "overview": t.overview ?? "",
                          "seasons": t.numberOfSeasons ?? 0, "type": t.type ?? ""]
                     if let y = t.firstAirDate?.prefix(4) { o["first_aired"] = String(y) }
+                    o["genres"] = (t.genres ?? []).map(\.name)
+                }
+                // the same names as the rankings, so an unseen title can be compared with them
+                let known = await app.knownTags()
+                if !known.themes.isEmpty || !known.genres.isEmpty,
+                   let s = try? await service.tagSuggestions(for: Review(tmdbId: tmdbId, mediaType: type, noteTitle: ""), themes: known.themes) {
+                    o["genres"] = s.genres + s.choices.map { $0.options.joined(separator: " or ") }
+                    o["likely_themes"] = s.themes
                 }
                 o.merge(userFacts(tmdbId, type)) { a, _ in a }
                 return okResult(id, json(o))
@@ -441,6 +453,27 @@ final class ChatModel {
                     ["note": r.noteTitle, "rating": r.rating ?? 0, "finished_on": r.finishedOn ?? "", "season": r.season,
                      "text": String(r.body.prefix(6000))]
                 }]))
+
+            case "ratings_by_tag":
+                let genres = input["genres"] as? [String] ?? [], themes = input["themes"] as? [String] ?? []
+                guard !(genres + themes).isEmpty else { return errorResult(id, "Give at least one genre or theme") }
+                activity("Checked your ratings for \((genres + themes).joined(separator: " + "))")
+                let taste = await app.currentTaste().only(type)
+                // a misspelled name must not read as "they have seen none"
+                let unknown = [(TagKind.genre, genres), (.theme, themes)].flatMap { kind, names in
+                    let have = taste.scores(kind).map(\.name)
+                    return names.filter { !have.containsTag($0) }.map { "\(kind.rawValue) \($0)" }
+                }
+                guard unknown.isEmpty else {
+                    return okResult(id, "No rated \(type == nil ? "titles" : type == .movie ? "movies" : "shows") have \(unknown.joined(separator: " or ")). Check the names in the rankings.")
+                }
+                let found = Taste(titles: taste.titles(genres: genres, themes: themes))
+                func round2(_ x: Double) -> String { String(format: "%.2f", x) }
+                return okResult(id, json(["count": found.titles.count, "average": round2(found.average),
+                                          "overall_average": round2(taste.average),
+                                          "titles": found.titles.prefix(60).map { t -> JSONObject in
+                                              ["title": t.name, "tmdb_id": t.tmdbId, "media_type": t.mediaType.rawValue, "rating": round2(t.rating)]
+                                          }]))
 
             case "show_recommendations":
                 guard let raw = input["picks"] as? [JSONObject], !raw.isEmpty else { return errorResult(id, "picks is required") }

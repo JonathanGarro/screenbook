@@ -113,6 +113,12 @@ final class AppModel {
     var showingImport = false
     var showingFillRatings = false
     var reviewStates: [String: ReviewSyncState] = [:]
+    var insightMode: InsightMode = .taste
+    var taste = Taste()
+    var tasteLoaded = false
+    var tasteType: MediaType?
+    /// the genre or theme whose titles are listed beside the ranking
+    var tasteTag: TagScore.ID?
     var insightPoints: [RatingPoint] = []
     var insightSource: RatingSource = .rottenTomatoes
     var insightGenre: String?
@@ -757,6 +763,27 @@ final class AppModel {
         }
     }
 
+    /// your ratings by genre and theme, read fresh from the vault
+    func currentTaste() async -> Taste {
+        guard let service else { return Taste() }
+        do {
+            return try await Task.detached { try service.taste() }.value
+        } catch {
+            return Taste()
+        }
+    }
+
+    func loadTaste() async {
+        taste = await currentTaste()
+        tasteLoaded = true
+        renderInsightsIfRequested()
+    }
+
+    func knownTags() async -> NoteTags {
+        guard let service else { return NoteTags() }
+        return (try? await Task.detached { try service.knownTags() }.value) ?? NoteTags()
+    }
+
     /// loads ratings and genres for the insights chart
     func loadInsights(force: Bool = false) async {
         guard let service, !insightsLoading, force || insightPoints.isEmpty else { return }
@@ -778,7 +805,7 @@ final class AppModel {
     private func renderInsightsIfRequested() {
         guard let path = UserDefaults.standard.string(forKey: "renderInsightsTo") else { return }
         for (suffix, scheme) in [("light", ColorScheme.light), ("dark", ColorScheme.dark)] {
-            let view = InsightsContent(hover: HoverState())
+            let view = Group { if insightMode == .taste { TasteContent() } else { InsightsContent(hover: HoverState()) } }
                 .environment(self)
                 .frame(width: 1100)
                 .background(Color(nsColor: .windowBackgroundColor))

@@ -24,6 +24,7 @@ commands:
   link "<note name>" <imdb link or id>         link an unlinked note to a title by its imdb id
   audit-series [--apply] [--keys-only] [--skip "Note A,Note B"]
                                                add film_series_index to notes and fill it from tmdb collections
+  taste [--movies | --tv]                      rank genres and themes by your ratings
   digest [--force]                             write outputs/digest.md and print it
   export                                       write outputs/watchlist.csv
   config [--region XX] [--streaming on|off] [--rent-buy on|off]
@@ -342,6 +343,21 @@ do {
         if !s.conflicts.isEmpty { print("Changed in both places (open in the app to choose): " + s.conflicts.sorted().joined(separator: ", ")) }
         if !s.missing.isEmpty { print("Note missing: " + s.missing.sorted().joined(separator: ", ")) }
         s.errors.forEach { print("Error: \($0)") }
+
+    case "taste":
+        let movies = takeFlag(&args, "--movies"), tv = takeFlag(&args, "--tv")
+        if movies && tv { fail("pick one of --movies and --tv") }
+        let taste = try service.taste().only(movies ? .movie : tv ? .tv : nil)
+        print(String(format: "%d rated titles, average %.2f", taste.titles.count, taste.average))
+        for kind in [TagKind.theme, .genre] {
+            let all = taste.scores(kind)
+            print("\n\(kind.plural) (\(taste.tagged(kind)) titles have one)")
+            for s in all where !s.tooFew {
+                print(String(format: "  %.2f  %3d  ", s.average, s.count) + s.name)
+            }
+            let few = all.filter(\.tooFew)
+            if !few.isEmpty { print("  too few to rank: " + few.map { "\($0.name) (\($0.count))" }.joined(separator: ", ")) }
+        }
 
     case "digest":
         let force = takeFlag(&args, "--force")

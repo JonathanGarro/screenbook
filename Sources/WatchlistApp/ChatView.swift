@@ -14,6 +14,7 @@ struct ChatView: View {
     static let suggestions = [
         "What should I watch tonight?",
         "Recommend a movie I'd love, based on my 5-star films",
+        "What themes do I like the most, based on my ratings?",
         "Something on my services under two hours",
         "Which show on my watchlist should I start next?",
     ]
@@ -66,7 +67,7 @@ struct ChatView: View {
     private var starters: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Ask Claude what to watch").font(.title2.bold())
-            Text("Claude knows your ratings, your watchlist, and your streaming services, and can look things up on TMDB.")
+            Text("Claude knows your ratings, the genres and themes you gave them, your watchlist, and your streaming services, and can look things up on TMDB.")
                 .foregroundStyle(.secondary)
             ForEach(Self.suggestions, id: \.self) { s in
                 Button { chat.send(s) } label: {

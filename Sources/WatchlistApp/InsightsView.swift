@@ -99,11 +99,19 @@ struct InsightsView: View {
     @State private var hover = HoverState()
 
     var body: some View {
-        ScrollView {
-            InsightsContent(hover: hover)
+        VStack(spacing: 0) {
+            InsightModePicker().padding(.top, 12)
+            ScrollView {
+                if model.insightMode == .taste { TasteContent() } else { InsightsContent(hover: hover) }
+            }
         }
-        .task {
-            if model.insightPoints.isEmpty { await model.loadInsights() }
+        // ratings and tags are quick to read, so the ranking is fresh each time you come back to it
+        .task(id: model.insightMode) {
+            if model.insightMode == .taste {
+                await model.loadTaste()
+            } else if model.insightPoints.isEmpty {
+                await model.loadInsights()
+            }
         }
     }
 }

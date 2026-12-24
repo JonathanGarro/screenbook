@@ -66,7 +66,7 @@ The key is never stored in source. The app and CLI read `TMDB_API_KEY` from the 
 - **Detail pane**: dates, status, overview, and for shows an episode list per season. Click the circle to toggle watched. Right click an episode for "Mark Watched Up to Here". The checkmark menu marks a whole season or everything aired.
 - **Tools menu**: Write Digest (Cmd+D) writes `outputs/digest.md` and reveals it in Finder. Export CSV writes `outputs/watchlist.csv`. Show Data Folder opens the folder.
 - **My streaming services**: in Settings, tick the services you pay for. Each check then looks up your saved movies and shows on them (at most once a day per title), notifies you when one arrives on a service, and lists it under **Now on Your Services** in What's New. A title already on a service when you pick it, or when you first add it, is recorded quietly, so only real arrivals are announced. Watched movies and stopped titles are skipped. Only subscription, free, and ad-supported offers count, not rentals or purchases.
-- **Ask Claude**: a chat in the sidebar for deciding what to watch. Each chat starts by giving Claude your ratings, your watchlist, and the streaming services you picked, and Claude can search TMDB, check where a title streams, read one of your reviews when it helps, and add a title to your watchlist after you confirm. Recommendations come as up to four covers in a row, each with a plus button that adds it to your watchlist, then a line per pick with what it is and why Claude chose it, and a **Show more** button that asks the same question again for four different picks. It is off until you paste an Anthropic API key in Settings, Claude (or set `ANTHROPIC_API_KEY`). What Claude sees is sent to Anthropic under your key and billed to it, usually a few cents per chat. Chats are saved on this Mac and listed beside the conversation; Claude names each one after its first exchange, right-click one to rename or delete it, and Settings, Claude has Clear Chat History. Reopening a chat continues it with the same profile it started with. It uses Claude Opus 5.5 at medium effort, with prompt caching so follow-ups are cheap.
+- **Ask Claude**: a chat in the sidebar for deciding what to watch. Each chat starts by giving Claude your ratings, the genres and themes on your reviews and how you rate each one, your watchlist, and the streaming services you picked, so it can answer questions such as "what themes do I like the most?" as well as recommend. Claude can search TMDB, check where a title streams, read one of your reviews when it helps, and add a title to your watchlist after you confirm. Recommendations come as up to four covers in a row, each with a plus button that adds it to your watchlist, then a line per pick with what it is and why Claude chose it, and a **Show more** button that asks the same question again for four different picks. It is off until you paste an Anthropic API key in Settings, Claude (or set `ANTHROPIC_API_KEY`). What Claude sees is sent to Anthropic under your key and billed to it, usually a few cents per chat. Chats are saved on this Mac and listed beside the conversation; Claude names each one after its first exchange, right-click one to rename or delete it, and Settings, Claude has Clear Chat History. Reopening a chat continues it with the same profile it started with. It uses Claude Opus 5.5 at medium effort, with prompt caching so follow-ups are cheap.
 - **Settings**: the gear at the bottom of the sidebar, or Cmd+,. API key, check on open, menu bar count, notifications and the 6 hour check, region, streaming toggle, rent/buy toggle.
 
 ## iPhone app
@@ -191,7 +191,15 @@ Screenbook writes notes this way when it sends or updates a review, links a note
 
 ### Insights
 
-**Insights** in the sidebar plots every rated movie review: your rating across (0 to 5 stars, scaled to 0 to 100) against an outside score up (Rotten Tomatoes critics score or IMDb user rating, toggled at the top). On the dashed 45 degree line you agree; below it you liked the movie more, above it less. The plot is always square.
+**Insights** in the sidebar has two views, switched at the top.
+
+**Genres and Themes** ranks both by your ratings, for movies, TV, or everything. Each bar runs from your overall average to that genre's or theme's average, right when you rate it higher and left when lower. Click one to list its titles beside the chart, and a title to open its review.
+
+- Genres and themes come from your notes (see [Genres and themes](#genres-and-themes)). A show counts once, at the average of its rated seasons.
+- The order allows for how many titles each one has: every genre and theme starts with five titles' worth of your overall average, so two or three high ratings do not outrank a long record. The number shown is the plain average. Ones with fewer than three titles are listed below the ranking.
+- `screenbook taste` prints the same rankings, and Ask Claude uses them.
+
+**Vs. Everyone Else** plots every rated movie review: your rating across (0 to 5 stars, scaled to 0 to 100) against an outside score up (Rotten Tomatoes critics score or IMDb user rating, toggled at the top). On the dashed 45 degree line you agree; below it you liked the movie more, above it less. The plot is always square.
 
 - Dots are colored by your three most common primary genres, with the rest in gray. A scatter plot only keeps three colors distinguishable for color-blind readers, so the **Genre** menu highlights any single genre instead of adding colors.
 - Hover a dot for the title, both scores, and the gap; click it to open the review. The list beside the chart shows the same movies, sortable by biggest difference, liked more, liked less, or title.
@@ -238,6 +246,7 @@ screenbook sync-reviews
 screenbook tidy [--apply]
 screenbook link "<note name>" <imdb link or id>
 screenbook audit-series [--apply] [--keys-only] [--skip "Note A,Note B"]
+screenbook taste [--movies | --tv]
 screenbook digest [--force]
 screenbook export
 screenbook config [--region XX] [--streaming on|off] [--rent-buy on|off] [--check-on-open on|off] [--menu-bar on|off] [--notify on|off] [--notify-movies on|off] [--periodic on|off] [--api-key KEY]
@@ -424,6 +433,7 @@ Sources/WatchlistCore/        shared logic
   Sync.swift                  pulling obsidian edits back into reviews
   Series.swift                series index from tmdb collections
   Insights.swift              data for the ratings comparison chart
+  Taste.swift                 how you rate each genre and theme
   Tidy.swift                  standard note properties and order
   SyncStore.swift             sync outbox, triggers, and applying changes from other devices
   CloudSync.swift             cloudkit sync engine: sending, fetching, conflicts, the tmdb key

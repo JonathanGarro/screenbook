@@ -147,12 +147,15 @@ public enum TasteProfile {
     /// it is built once when a conversation starts and never changes during it, so the cached prefix and
     /// earlier thinking blocks stay valid.
     public static func systemPrompt(reviews: [Review], watchlist: [(title: Title, status: String)],
-                                    services: [String], region: String, today: String) -> String {
+                                    services: [String], region: String, today: String, taste: Taste = Taste()) -> String {
         var out = """
         You are the recommendation assistant inside Screenbook, a Mac app where the user tracks the movies and TV shows they want to watch and rates what they have seen. Help them decide what to watch.
 
         How to help:
         - Base suggestions on their ratings below. Look for patterns in what they rate high and low, and say briefly why a pick fits, citing a title they rated (for example, "you gave The Leftovers 5 stars").
+        - Ratings lines end with the genres and themes the user gave the title, when it has any. Use the genre and theme rankings below for questions about their taste, and ratings_by_tag for exact averages and titles, including combinations such as a genre with a theme or TV only. Do not work out averages yourself.
+        - Say how many titles a genre or theme pattern rests on when it is small. Many titles have no themes yet, so a missing theme means it was not tagged, not that it does not fit. A low average is about the titles they saw: a strong pick in a genre they rate low can still be right, but say why.
+        - To judge a title they have not seen, title_details gives its genres and likely themes under the same names as their rankings.
         - Use search_tmdb to confirm a title exists before recommending it by name, and title_details when you need more about it. Do not invent titles, years, or plot details.
         - Before saying where something streams, call where_to_watch. When they want something to watch now, prefer titles on their services.
         - Skip things they have already rated or have on their watchlist unless they ask about them. Titles on their watchlist marked To Watch are good answers to "what should I watch tonight".
@@ -168,17 +171,44 @@ public enum TasteProfile {
 
         let rated = reviews.filter { ($0.rating ?? 0) > 0 }
             .sorted { ($0.rating ?? 0, $0.finishedOn ?? "") > ($1.rating ?? 0, $1.finishedOn ?? "") }
+        let tagsByTitle = Dictionary(taste.titles.map { ($0.id, $0.tags) }) { a, _ in a }
         out += "\n\nTheir ratings (\(rated.count), highest first):\n"
         for r in rated {
             var line = "\(stars(r.rating)) \(r.noteTitle) (\(r.mediaType == .movie ? "movie" : "TV")"
             if let d = r.finishedOn, d.count >= 4 { line += ", \(d.prefix(4))" }
             if r.rewatch { line += ", rewatch" }
-            out += line + ")\n"
+            line += ")"
+            if let tags = tagsByTitle["\(r.mediaType.rawValue)-\(r.tmdbId)"] {
+                if !tags.genres.isEmpty { line += " genres: " + tags.genres.joined(separator: ", ") }
+                if !tags.themes.isEmpty { line += (tags.genres.isEmpty ? "" : ";") + " themes: " + tags.themes.joined(separator: ", ") }
+            }
+            out += line + "\n"
         }
+        out += rankings(taste)
 
         out += "\nTheir watchlist (\(watchlist.count)):\n"
         for (t, status) in watchlist.sorted(by: { $0.title.title.localizedStandardCompare($1.title.title) == .orderedAscending }) {
             out += "- \(t.title) (\(t.mediaType == .movie ? "movie" : "TV")\(t.year.map { ", \($0)" } ?? "")): \(status)\n"
+        }
+        return out
+    }
+
+    /// genres and themes from most to least liked, or nothing when no title has any
+    static func rankings(_ taste: Taste) -> String {
+        var out = ""
+        for kind in [TagKind.theme, .genre] {
+            let all = taste.scores(kind)
+            guard !all.isEmpty else { continue }
+            if out.isEmpty {
+                out += String(format: "\nTheir average rating is %.2f across %d titles, a show counting once at the average of its seasons. ", taste.average, taste.titles.count)
+                out += "Rankings below go from most to least liked and allow for how many titles each has, so a small group needs a stronger average to rank high.\n"
+            }
+            out += "\n\(kind.plural) ranked (\(taste.tagged(kind)) of \(taste.titles.count) titles have one):\n"
+            for s in all where !s.tooFew { out += String(format: "- %@: average %.2f, %d titles\n", s.name, s.average, s.count) }
+            let few = all.filter(\.tooFew)
+            if !few.isEmpty {
+                out += "Too few titles to rank: " + few.map { String(format: "%@ (%d, average %.2f)", $0.name, $0.count, $0.average) }.joined(separator: ", ") + "\n"
+            }
         }
         return out
     }
