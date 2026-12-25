@@ -141,7 +141,7 @@ struct TitleDetailView: View {
                     .foregroundStyle(Theme.accent)
                 DatePicker("Watched on", selection: Binding(
                     get: { ReviewEditor.date(day) ?? Date() },
-                    set: { model.setMovieWatched(title, on: DateText.day($0)) }
+                    set: { model.changeWatchedDay(title, to: DateText.day($0)) }
                 ), displayedComponents: .date)
                 .labelsHidden()
                 .fixedSize()

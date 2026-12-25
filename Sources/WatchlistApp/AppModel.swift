@@ -162,6 +162,7 @@ final class AppModel {
     private var didLaunchCheck = false
     private var deliveringReviews = false
     private var deliverAgain = false
+    private var watchedDayTasks: [String: Task<Void, Never>] = [:]
     private var periodicTask: Task<Void, Never>?
     /// captured from a view so notification clicks can reopen a closed window
     var openWindowAction: OpenWindowAction?
@@ -959,6 +960,22 @@ final class AppModel {
             reload()
         } catch {
             errorMessage = error.localizedDescription
+        }
+    }
+
+    /// a new watched day from the date picker. the review and its note follow once the picker settles, since
+    /// typing a date passes through others on the way.
+    func changeWatchedDay(_ t: Title, to day: String) {
+        setMovieWatched(t, on: day)
+        watchedDayTasks[t.id]?.cancel()
+        watchedDayTasks[t.id] = Task {
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled, let service else { return }
+            do {
+                if try await Task.detached(operation: { try service.setReviewDate(t.tmdbId, to: day) }).value { reload() }
+            } catch {
+                errorMessage = "The watched date changed, but the note did not. \(error.localizedDescription)"
+            }
         }
     }
 

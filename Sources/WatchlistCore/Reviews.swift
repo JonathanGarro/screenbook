@@ -534,6 +534,44 @@ extension WatchlistService {
         try db.upsertTitle(current)
     }
 
+    /// carries a corrected watched day over to the movie's review and its note. only finished_on changes in the
+    /// note, so edits made in obsidian and unsent edits here are both kept. returns true when anything changed.
+    @discardableResult
+    public func setReviewDate(_ tmdbId: Int, to day: String, vault explicit: URL? = nil) throws -> Bool {
+        guard let saved = try db.review(tmdbId: tmdbId, mediaType: .movie, season: 0) else { return false }
+        guard saved.isSent else {
+            guard saved.finishedOn != day else { return false }
+            var draft = saved
+            draft.finishedOn = day
+            try saveReview(draft)
+            return true
+        }
+        let vault = try vaultURL(explicit)
+        // pull in obsidian's edits first, so moving the baseline below does not hide them
+        let (before, state, pulled) = try syncReview(saved, vault: vault)
+        guard state != .missing, let path = try locateNote(before, vault: vault) else { throw ReviewError.noteNotFound }
+        let url = vault.appendingPathComponent(path)
+        let (text, changed) = ObsidianNote.setProperties(try String(contentsOf: url, encoding: .utf8),
+                                                         [("finished_on", day)], overwrite: true)
+        guard !changed.isEmpty || before.finishedOn != day else { return pulled }
+        if !changed.isEmpty { try text.write(to: url, atomically: true, encoding: .utf8) }
+        var after = before
+        after.finishedOn = day
+        after.exportPath = path
+        // in a conflict the old baseline stays, so it still shows as changed in both
+        if state == .inSync { after.exportedAt = DateText.timestamp(Date().addingTimeInterval(1)) }
+        try saveReview(after)
+
+        // the iphone's copy of the same review follows, so its next edit is not taken for a different review
+        if var phone = try db.phoneReview(tmdbId, .movie, 0), phone.state == .sent,
+           phone.fingerprint == PhoneReview.fingerprint(before) {
+            phone.finishedOn = day
+            phone.base = Array((phone.base + [phone.fingerprint]).suffix(20))
+            try db.upsertPhoneReview(phone, at: now())
+        }
+        return true
+    }
+
     public var omdbClient: OMDbClient? {
         APIKeyStore.resolve(paths, name: APIKeyStore.omdbVariableName).map { OMDbClient(apiKey: $0, db: db) }
     }

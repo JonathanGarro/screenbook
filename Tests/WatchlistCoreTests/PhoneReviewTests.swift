@@ -141,6 +141,51 @@ struct PhoneReviewTests {
         #expect(try state(phone) == .sent)
     }
 
+    @Test func aNewWatchedDayReachesTheNote() async throws {
+        let phone = try await device(), mac = try await device()
+        try write(phone, "Loved it.")
+        try sync(phone, mac)
+        try await mac.deliverPhoneReviews(vault: vault)
+        // an edit made in obsidian survives
+        let url = vault.appendingPathComponent("Film/Test Movie.md")
+        try note().replacingOccurrences(of: "Loved it.", with: "Loved it a lot.").write(to: url, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(60)], ofItemAtPath: url.path)
+        #expect(try mac.setReviewDate(100, to: "2026-03-07", vault: vault))
+        #expect(try note().contains("finished_on: 2026-03-07"))
+        #expect(try note().contains("Loved it a lot."))
+        #expect(try mac.db.review(tmdbId: 100, mediaType: .movie, season: 0)?.body == "Loved it a lot.")
+        #expect(try !mac.setReviewDate(100, to: "2026-03-07", vault: vault))
+    }
+
+    @Test func thePhonesCopyFollowsANewWatchedDay() async throws {
+        let phone = try await device(), mac = try await device()
+        try write(phone, "Loved it.")
+        try sync(phone, mac)
+        try await mac.deliverPhoneReviews(vault: vault)
+        try mac.setReviewDate(100, to: "2026-03-07", vault: vault)
+        try sync(mac, phone)
+        #expect(try phone.db.phoneReview(100, .movie, 0)?.finishedOn == "2026-03-07")
+        try write(phone, "Second thoughts.")
+        try sync(phone, mac)
+        try await mac.deliverPhoneReviews(vault: vault)
+        #expect(try state(mac) == .sent)
+        #expect(try note().contains("Second thoughts."))
+    }
+
+    @Test func aNewWatchedDayKeepsUnsentEdits() async throws {
+        let mac = try await device()
+        var r = try mac.review(for: try mac.resolve(100, .movie))
+        r.body = "Sent."
+        r = try await mac.sendReview(r, vault: vault).review
+        r.body = "Not sent yet."
+        try mac.saveReview(r, markEdited: true)
+        try mac.setReviewDate(100, to: "2026-03-07", vault: vault)
+        let after = try #require(try mac.db.review(tmdbId: 100, mediaType: .movie, season: 0))
+        #expect(after.localEdits && after.body == "Not sent yet." && after.finishedOn == "2026-03-07")
+        #expect(try note().contains("Sent.") && note().contains("finished_on: 2026-03-07"))
+        #expect(try mac.syncReview(after, vault: vault).state == .inSync)
+    }
+
     @Test func draftsStayOnThePhone() async throws {
         let phone = try await device()
         var r = try phone.phoneReview(for: try phone.resolve(100, .movie))
