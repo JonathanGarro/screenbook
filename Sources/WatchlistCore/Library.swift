@@ -1,5 +1,30 @@
 import Foundation
 
+// library order
+
+/// how the library is ordered. dates run newest first, ratings highest first, and titles a to z, until reversed.
+public enum LibrarySort: String, CaseIterable, Identifiable, Sendable {
+    /// the mac's order for each status, such as soonest first for waiting
+    case automatic = "Automatic"
+    case title = "Title", watched = "Date Watched", added = "Date Added", released = "Release Date", rating = "Your Rating"
+    public var id: String { rawValue }
+
+    /// sorts by title, or by key with ties in title order. items without a key come last in both directions,
+    /// so reversing by date watched does not open on everything you have not watched.
+    public static func sorted<T, K: Comparable>(_ items: [T], reversed: Bool, name: (T) -> String, key: ((T) -> K?)?) -> [T] {
+        func byName(_ a: T, _ b: T) -> Bool { name(a).localizedStandardCompare(name(b)) == .orderedAscending }
+        guard let key else { return items.sorted { reversed ? byName($1, $0) : byName($0, $1) } }
+        return items.map { ($0, key($0)) }.sorted { a, b in
+            switch (a.1, b.1) {
+            case (let x?, let y?): return x == y ? byName(a.0, b.0) : (reversed ? x < y : x > y)
+            case (_?, nil): return true
+            case (nil, _?): return false
+            case (nil, nil): return byName(a.0, b.0)
+            }
+        }.map(\.0)
+    }
+}
+
 // library summaries
 
 /// display details for a title that is not on the watchlist, from cached tmdb details

@@ -1,0 +1,185 @@
+import Foundation
+import Testing
+@testable import WatchlistCore
+
+// reviews written on the iphone, and library order
+
+@Suite("phone reviews")
+struct PhoneReviewTests {
+    let vault: URL
+    let clock = Clock("2026-03-10")
+
+    init() throws {
+        vault = FileManager.default.temporaryDirectory.appendingPathComponent("vault-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: vault, withIntermediateDirectories: true)
+    }
+
+    func device() async throws -> WatchlistService {
+        let mock = MockTransport()
+        mock.on("movie/100", Fixture.movie(release: "2026-03-06"))
+        let s = try makeService(mock, clock)
+        _ = try await s.add(SearchResult(id: 100, mediaType: "movie"))
+        return s
+    }
+
+    /// carries one side's outbox to the other, like icloud
+    func sync(_ from: WatchlistService, _ to: WatchlistService) throws {
+        for e in try from.db.outbox() {
+            if case .review(let id, let type, let s)? = SyncName.parse(e.recordName) {
+                if e.isDelete {
+                    try to.db.applyRemote([.deleted(e.recordName)], today: "2026-03-10")
+                } else if let r = try from.db.phoneReview(id, type, s) {
+                    try to.db.applyRemote([.review(r)], today: "2026-03-10")
+                }
+            }
+            try from.db.clearOutbox(e.recordName)
+        }
+    }
+
+    func write(_ s: WatchlistService, _ body: String, rating: Double = 4, replace: Bool = false) throws {
+        var r = try s.phoneReview(for: try s.resolve(100, .movie))
+        r.body = body
+        r.rating = rating
+        try s.sendPhoneReview(r, replace: replace)
+    }
+
+    func state(_ s: WatchlistService) throws -> PhoneReview.State? { try s.db.phoneReview(100, .movie, 0)?.state }
+    func note() throws -> String {
+        try String(contentsOf: vault.appendingPathComponent("Film/Test Movie.md"), encoding: .utf8)
+    }
+
+    @Test func reachesTheVaultAndIsAnswered() async throws {
+        let phone = try await device(), mac = try await device()
+        try write(phone, "Loved it.", rating: 4.5)
+        #expect(try state(phone) == .waiting)
+        try sync(phone, mac)
+        #expect(try await mac.deliverPhoneReviews(vault: vault))
+        #expect(try note().contains("rating: 4.5"))
+        #expect(try note().contains("Loved it."))
+        #expect(try mac.resolve(100, .movie).watchedOn == "2026-03-10")
+        try sync(mac, phone)
+        #expect(try state(phone) == .sent)
+        // nothing left to do or send
+        #expect(try await !mac.deliverPhoneReviews(vault: vault))
+        #expect(try phone.db.outbox().filter { $0.recordName.hasPrefix("review") }.isEmpty)
+    }
+
+    @Test func editsFromThePhoneUpdateTheNote() async throws {
+        let phone = try await device(), mac = try await device()
+        try write(phone, "First.")
+        try sync(phone, mac)
+        try await mac.deliverPhoneReviews(vault: vault)
+        // sent again before the answer came back
+        try write(phone, "Second.")
+        try sync(mac, phone)
+        #expect(try state(phone) == .waiting)
+        try sync(phone, mac)
+        try await mac.deliverPhoneReviews(vault: vault)
+        #expect(try note().contains("Second."))
+        #expect(try !note().contains("First."))
+    }
+
+    @Test func aDifferentReviewIsOnlyReplacedWhenAsked() async throws {
+        let phone = try await device(), mac = try await device()
+        var mine = try mac.review(for: try mac.resolve(100, .movie))
+        mine.body = "Written on the mac."
+        _ = try await mac.sendReview(mine, vault: vault)
+        try write(phone, "Written on the phone.")
+        try sync(phone, mac)
+        try await mac.deliverPhoneReviews(vault: vault)
+        #expect(try note().contains("Written on the mac."))
+        try sync(mac, phone)
+        #expect(try state(phone) == .exists)
+
+        try write(phone, "Written on the phone.", replace: true)
+        try sync(phone, mac)
+        try await mac.deliverPhoneReviews(vault: vault)
+        #expect(try note().contains("Written on the phone."))
+        #expect(try state(mac) == .sent)
+    }
+
+    @Test func editsInObsidianAreNotOverwritten() async throws {
+        let phone = try await device(), mac = try await device()
+        try write(phone, "First.")
+        try sync(phone, mac)
+        try await mac.deliverPhoneReviews(vault: vault)
+        let url = vault.appendingPathComponent("Film/Test Movie.md")
+        try note().replacingOccurrences(of: "First.", with: "Reworked in Obsidian.").write(to: url, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(60)], ofItemAtPath: url.path)
+        try write(phone, "Second.")
+        try sync(phone, mac)
+        try await mac.deliverPhoneReviews(vault: vault)
+        #expect(try note().contains("Reworked in Obsidian."))
+        #expect(try state(mac) == .exists)
+    }
+
+    @Test func aMissingVaultIsRetried() async throws {
+        let phone = try await device(), mac = try await device()
+        try write(phone, "Loved it.")
+        try sync(phone, mac)
+        let gone = URL(fileURLWithPath: "/nonexistent/vault")
+        #expect(try await mac.deliverPhoneReviews(vault: gone))
+        #expect(try state(mac) == .failed)
+        // the same failure is not sent over and over
+        #expect(try await !mac.deliverPhoneReviews(vault: gone))
+        try await mac.deliverPhoneReviews(vault: vault)
+        #expect(try state(mac) == .sent)
+    }
+
+    @Test func resendingAnAnsweredReviewBringsTheAnswerBack() async throws {
+        let phone = try await device(), mac = try await device()
+        try write(phone, "Loved it.")
+        try sync(phone, mac)
+        try await mac.deliverPhoneReviews(vault: vault)
+        // the answer got lost, and the phone asks again
+        try mac.db.clearOutbox("review-movie-100-0")
+        try phone.db.requeueWaitingReviews(sentBefore: Date())
+        #expect(try phone.db.outboxEntry("review-movie-100-0") != nil)
+        try sync(phone, mac)
+        #expect(try state(mac) == .sent)
+        try sync(mac, phone)
+        #expect(try state(phone) == .sent)
+    }
+
+    @Test func draftsStayOnThePhone() async throws {
+        let phone = try await device()
+        var r = try phone.phoneReview(for: try phone.resolve(100, .movie))
+        r.body = "Half a thought"
+        try phone.savePhoneDraft(r)
+        #expect(try phone.db.outboxEntry(r.recordName) == nil)
+        // neither a remote version nor a remote delete takes unsent text away
+        var other = r
+        other.state = .sent
+        other.version = "2999"
+        other.body = "Other"
+        try phone.db.applyRemote([.review(other), .deleted(r.recordName)], today: "2026-03-10")
+        #expect(try phone.db.phoneReview(100, .movie, 0)?.body == "Half a thought")
+        // a draft that never left has nothing to delete in icloud
+        try phone.db.deletePhoneReview(r)
+        #expect(try phone.db.outboxEntry(r.recordName) == nil)
+    }
+
+    @Test func recordNames() {
+        #expect(SyncName.parse("review-movie-603-0") == .review(603, .movie, 0))
+        #expect(SyncName.parse(SyncName.review(1396, .tv, 2)) == .review(1396, .tv, 2))
+    }
+}
+
+@Suite("library order")
+struct LibrarySortTests {
+    let items: [(name: String, date: String?)] = [("Beta", "2026-01-02"), ("Zed", nil), ("Alpha", "2026-01-01"), ("Cat", nil), ("Ace", "2026-01-02")]
+
+    func names(_ key: ((((name: String, date: String?)) -> String?))?, _ reversed: Bool) -> [String] {
+        LibrarySort.sorted(items, reversed: reversed, name: { $0.name }, key: key).map(\.name)
+    }
+
+    @Test func titlesRunBothWays() {
+        #expect(names(nil, false) == ["Ace", "Alpha", "Beta", "Cat", "Zed"])
+        #expect(names(nil, true) == ["Zed", "Cat", "Beta", "Alpha", "Ace"])
+    }
+
+    @Test func missingDatesStayLast() {
+        #expect(names({ $0.date }, false) == ["Ace", "Beta", "Alpha", "Cat", "Zed"])
+        #expect(names({ $0.date }, true) == ["Alpha", "Ace", "Beta", "Cat", "Zed"])
+    }
+}

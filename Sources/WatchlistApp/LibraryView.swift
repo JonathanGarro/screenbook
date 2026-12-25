@@ -5,12 +5,15 @@ import WatchlistCore
 
 struct LibraryList: View {
     @Environment(AppModel.self) private var model
+    @AppStorage("librarySort") private var sort: LibrarySort = .automatic
+    @AppStorage("libraryReversed") private var reversed = false
 
     var body: some View {
         @Bindable var model = model
-        let entries = model.filteredLibrary()
+        let entries = model.sortedLibrary(model.filteredLibrary(), by: sort, reversed: reversed)
         VStack(spacing: 0) {
             VStack(spacing: 8) {
+                sortMenu
                 VStack(alignment: .leading, spacing: 4) {
                     filterLabel("Type")
                     TabStrip(selection: $model.libraryType,
@@ -53,6 +56,47 @@ struct LibraryList: View {
                     }
                 }
             }
+        }
+    }
+
+    /// the same menu as in to watch
+    private var sortMenu: some View {
+        HStack(spacing: 6) {
+            Text("Sort").foregroundStyle(.secondary)
+            Menu {
+                Picker("Sort By", selection: $sort) {
+                    ForEach(LibrarySort.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.inline)
+                Divider()
+                Toggle("Reverse Order", isOn: $reversed)
+            } label: {
+                HStack(spacing: 3) {
+                    Text(sort.rawValue + (reversed ? " (reversed)" : "")).lineLimit(1)
+                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
+                }
+                .foregroundStyle(Theme.accent)
+                .contentShape(Rectangle())
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help(sortHelp)
+            Spacer()
+        }
+        .font(.system(size: 12, weight: .semibold))
+        .padding(.bottom, 6)
+    }
+
+    private var sortHelp: String {
+        switch sort {
+        case .automatic: return "By title, except Waiting (soonest first), Watched and Stopped (most recent first)"
+        case .title: return "A to Z"
+        case .watched: return "Most recently watched first; titles you have not watched come last"
+        case .added: return "Newest additions first; titles known only from your reviews come last"
+        case .released: return "Most recent first: a movie's release date, a show's latest episode. Titles known only from your reviews come last."
+        case .rating: return "Your highest ratings first; unrated titles come last"
         }
     }
 

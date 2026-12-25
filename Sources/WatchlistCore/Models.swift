@@ -113,6 +113,16 @@ public struct Title: Identifiable, Hashable, Codable, Sendable {
         }
     }
 
+    /// for sorting: a movie's release date where it has arrived, or a show's latest aired episode
+    public func latestRelease(today: String) -> String? {
+        switch mediaType {
+        case .movie:
+            return [regionReleaseDate, digitalReleaseDate].compactMap { $0 }.filter { $0 <= today }.min() ?? regionReleaseDate
+        case .tv:
+            return lastAiredDate
+        }
+    }
+
     public var posterURL: URL? {
         guard let posterPath else { return nil }
         return URL(string: "https://image.tmdb.org/t/p/w185\(posterPath)")

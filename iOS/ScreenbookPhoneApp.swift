@@ -2,7 +2,8 @@ import SwiftUI
 import UIKit
 import WatchlistCore
 
-// the iphone companion: what's new, to watch, the library, and adding titles. reviews stay on the mac.
+// the iphone companion: what's new, to watch, the library, adding titles, and writing reviews, which
+// the mac puts in obsidian.
 
 final class PhoneAppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,

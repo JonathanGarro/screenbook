@@ -2,7 +2,7 @@ import Foundation
 
 // icloud sync, local side.
 // only what you decided is synced: which titles you track, their watched, stopped and all episodes out
-// state, and which episodes you watched. everything else (posters, air dates, seasons, providers) each
+// state, which episodes you watched, and reviews written on the iphone (PhoneReviews.swift). everything else (posters, air dates, seasons, providers) each
 // device fetches from tmdb itself. triggers record every change in sync_outbox, whichever code path or
 // process made it, and CloudSync sends the outbox to the private icloud database.
 
@@ -108,6 +108,7 @@ public struct SyncEpisode: Equatable, Sendable {
 public enum RemoteChange: Equatable, Sendable {
     case title(SyncTitle)
     case episode(SyncEpisode)
+    case review(PhoneReview)
     case deleted(String)
 }
 
@@ -117,12 +118,13 @@ public struct OutboxEntry: Equatable, Sendable {
     public var changedAt: String
 }
 
-/// record names: title-tv-1396, title-movie-603, ep-1396-2-5
+/// record names: title-tv-1396, title-movie-603, ep-1396-2-5, review-tv-1396-2, review-movie-603-0
 public enum SyncName {
-    public enum Kind: Equatable { case title(Int, MediaType), episode(Int, Int, Int) }
+    public enum Kind: Equatable { case title(Int, MediaType), episode(Int, Int, Int), review(Int, MediaType, Int) }
 
     public static func title(_ id: Int, _ type: MediaType) -> String { "title-\(type.rawValue)-\(id)" }
     public static func episode(_ id: Int, _ season: Int, _ episode: Int) -> String { "ep-\(id)-\(season)-\(episode)" }
+    public static func review(_ id: Int, _ type: MediaType, _ season: Int) -> String { "review-\(type.rawValue)-\(id)-\(season)" }
 
     public static func parse(_ name: String) -> Kind? {
         let parts = name.split(separator: "-").map(String.init)
@@ -131,6 +133,9 @@ public enum SyncName {
         }
         if parts.count == 4, parts[0] == "ep", let id = Int(parts[1]), let s = Int(parts[2]), let e = Int(parts[3]) {
             return .episode(id, s, e)
+        }
+        if parts.count == 4, parts[0] == "review", let type = MediaType(rawValue: parts[1]), let id = Int(parts[2]), let s = Int(parts[3]) {
+            return .review(id, type, s)
         }
         return nil
     }
@@ -174,6 +179,10 @@ extension Database {
             try execute("""
                 insert or ignore into sync_outbox (record_name, op, changed_at)
                 select 'ep-' || tmdb_id || '-' || season || '-' || episode, 'save', ? from watched_episodes
+                """, [.text(SyncName.seedTime)])
+            try execute("""
+                insert or ignore into sync_outbox (record_name, op, changed_at)
+                select 'review-' || media_type || '-' || tmdb_id || '-' || season, 'save', ? from phone_reviews where state <> 'draft'
                 """, [.text(SyncName.seedTime)])
         }
     }
@@ -258,6 +267,8 @@ extension Database {
                     try execute("insert or ignore into watched_episodes (tmdb_id, season, episode, watched_on) values (?, ?, ?, ?)",
                                 [.of(e.tmdbId), .of(e.season), .of(e.episode), .of(e.watchedOn)])
                     try clearOutbox(e.recordName)
+                case .review(let r):
+                    try applyPhoneReview(r)
                 case .deleted(let name):
                     try setSystemFields(name, nil)
                     if let pending = try outboxEntry(name), !pending.isDelete { continue }
@@ -272,6 +283,9 @@ extension Database {
                     case .episode(let id, let s, let e):
                         try execute("delete from watched_episodes where tmdb_id = ? and season = ? and episode = ?",
                                     [.of(id), .of(s), .of(e)])
+                    case .review(let id, let type, let s):
+                        try execute("delete from phone_reviews where tmdb_id = ? and media_type = ? and season = ? and state <> 'draft'",
+                                    [.of(id), .text(type.rawValue), .of(s)])
                     case nil:
                         break
                     }

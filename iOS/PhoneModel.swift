@@ -20,6 +20,10 @@ final class PhoneModel {
     var titles: [Title] = []
     var unwatched: [String: Int] = [:]
     var watched: [String: Set<EpisodeRef>] = [:]
+    /// the latest day an episode of each show was checked off
+    var lastWatchedDays: [String: String] = [:]
+    /// reviews written here, by review id
+    var reviews: [String: PhoneReview] = [:]
     var hasKey = false
     var checking = false
     var lastChecked: Date?
@@ -66,6 +70,8 @@ final class PhoneModel {
             }
             unwatched = counts
             watched = seen
+            lastWatchedDays = try service.db.lastWatchedDays()
+            reviews = Dictionary(try service.db.phoneReviews().map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             onServices = try service.db.titlesOnServices(myServices)
         } catch {
             errorMessage = error.localizedDescription
@@ -131,6 +137,9 @@ final class PhoneModel {
     /// when the app comes back to the front: pick up other devices' changes, and refresh tmdb details now and then
     func becameActive() async {
         await cloud?.fetchNow()
+        // the mac may have missed a review it has not answered in ten minutes
+        try? service?.db.requeueWaitingReviews(sentBefore: Date().addingTimeInterval(-600))
+        cloud?.pushLocalChanges()
         if let last = lastChecked, Date().timeIntervalSince(last) < 3 * 3600 {
             await loadRecent()
             return
@@ -194,13 +203,24 @@ final class PhoneModel {
         }
     }
 
-    func library(_ status: PhoneStatus, type: MediaType?, search: String) -> [Title] {
-        titles.filter { t in
+    func library(_ status: PhoneStatus, type: MediaType?, search: String, sort: LibrarySort, reversed: Bool) -> [Title] {
+        let items = titles.filter { t in
             (status == .all || self.status(t) == status)
                 && (type == nil || t.mediaType == type)
                 && (search.isEmpty || t.title.localizedCaseInsensitiveContains(search))
         }
-        .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        return LibrarySort.sorted(items, reversed: reversed, name: \.title,
+                                  key: sort == .title ? nil : { self.sortDate($0, sort) })
+    }
+
+    /// the date a library sort goes by, nil when the title has none
+    func sortDate(_ t: Title, _ sort: LibrarySort) -> String? {
+        switch sort {
+        case .watched: return t.mediaType == .movie ? t.watchedOn : lastWatchedDays[t.id]
+        case .added: return t.addedOn.isEmpty ? nil : t.addedOn
+        case .released: return t.latestRelease(today: today)
+        default: return nil
+        }
     }
 
     // actions
@@ -299,6 +319,48 @@ final class PhoneModel {
     func setMovieWatched(_ t: Title, _ on: Bool) {
         guard let service else { return }
         run { try service.setMovieWatched(t, on: on ? today : nil) }
+    }
+
+    // reviews
+
+    func savedReview(_ t: Title, season: Int) -> PhoneReview? {
+        reviews["\(t.id)-\(t.mediaType == .movie ? 0 : season)"]
+    }
+
+    func review(for t: Title, season: Int) -> PhoneReview? {
+        do { return try service?.phoneReview(for: t, season: season) } catch {
+            errorMessage = error.localizedDescription
+            return nil
+        }
+    }
+
+    func saveDraft(_ r: PhoneReview) {
+        guard let service else { return }
+        run { try service.savePhoneDraft(r) }
+    }
+
+    /// puts a review back as it was before editing, or removes it when there was none
+    func restoreReview(_ r: PhoneReview, to original: PhoneReview?) {
+        guard let service else { return }
+        run {
+            if let original { try service.db.upsertPhoneReview(original) } else { try service.db.deletePhoneReview(r) }
+        }
+    }
+
+    func deleteReview(_ r: PhoneReview) {
+        guard let service else { return }
+        run { try service.db.deletePhoneReview(r) }
+    }
+
+    /// hands the review to the mac. reviewing a movie means you watched it.
+    func sendReview(_ r: PhoneReview, replace: Bool) {
+        guard let service else { return }
+        run {
+            try service.sendPhoneReview(r, replace: replace)
+            if let t = title("\(r.mediaType.rawValue)-\(r.tmdbId)"), t.mediaType == .movie, t.watchedOn == nil {
+                try service.setMovieWatched(t, on: r.finishedOn ?? today)
+            }
+        }
     }
 
     func setStopped(_ t: Title, _ on: Bool) async {

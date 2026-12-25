@@ -108,6 +108,8 @@ final class AppModel {
     /// observable copies of per-show db rows so episode checkmarks redraw immediately
     var watchedByTitle: [String: Set<EpisodeRef>] = [:]
     var seasonsByTitle: [String: [SeasonSummary]] = [:]
+    /// the latest day an episode of each show was checked off, for sorting the library
+    var lastWatchedDays: [String: String] = [:]
     var reviews: [Review] = []
     var editingReview: Review?
     var showingImport = false
@@ -158,6 +160,8 @@ final class AppModel {
     var hasKey = false
     var config = AppConfig()
     private var didLaunchCheck = false
+    private var deliveringReviews = false
+    private var deliverAgain = false
     private var periodicTask: Task<Void, Never>?
     /// captured from a view so notification clicks can reopen a closed window
     var openWindowAction: OpenWindowAction?
@@ -210,12 +214,16 @@ final class AppModel {
         // changes made by the screenbook cli only show up in the database, so look for them each minute.
         // pushes from icloud normally bring other devices' changes; a fetch every five minutes is the fallback.
         Task { @MainActor [weak self] in
+            await self?.deliverPhoneReviews()
             var minute = 0
             while let self, let cloud = self.cloud {
                 try? await Task.sleep(for: .seconds(60))
                 minute += 1
                 cloud.pushLocalChanges()
-                if minute % 5 == 0 { await cloud.fetchNow() }
+                if minute % 5 == 0 {
+                    await cloud.fetchNow()
+                    await self.deliverPhoneReviews()
+                }
             }
         }
     }
@@ -223,11 +231,25 @@ final class AppModel {
     /// another device changed something: redraw, and fetch details for titles added there
     func applyRemoteChanges(_ added: [Title]) async {
         reload()
+        Task { await deliverPhoneReviews() }
         guard let service, service.client != nil, !added.isEmpty else { return }
         for t in added {
             _ = try? await service.refresh(t)
         }
         reload()
+    }
+
+    /// writes reviews sent from the iphone into the vault. ones that failed are tried again every five minutes.
+    func deliverPhoneReviews() async {
+        // one run at a time, and one more when something arrived during it
+        if deliveringReviews { deliverAgain = true; return }
+        deliveringReviews = true
+        defer { deliveringReviews = false }
+        repeat {
+            deliverAgain = false
+            guard let service else { return }
+            if (try? await service.deliverPhoneReviews()) == true { reload() }
+        } while deliverAgain
     }
 
     func syncNow() {
@@ -252,6 +274,7 @@ final class AppModel {
             unwatched = counts
             watchedByTitle = watchedMap
             seasonsByTitle = seasonMap
+            lastWatchedDays = try service.db.lastWatchedDays()
             reviews = try service.reviews()
             libraryEntries = buildLibrary()
             onServices = try service.db.titlesOnServices(config.myServices)
@@ -354,6 +377,28 @@ final class AppModel {
             return entries.sorted { ($0.stoppedOn ?? "") > ($1.stoppedOn ?? "") }
         default:
             return entries.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        }
+    }
+
+    /// the library in the order picked in its sort menu; automatic keeps filteredLibrary's order
+    func sortedLibrary(_ entries: [LibraryEntry], by sort: LibrarySort, reversed: Bool) -> [LibraryEntry] {
+        let day = today
+        let byId = Dictionary(titles.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        func order<K: Comparable>(_ key: ((LibraryEntry) -> K?)?) -> [LibraryEntry] {
+            LibrarySort.sorted(entries, reversed: reversed, name: \.name, key: key)
+        }
+        switch sort {
+        case .automatic: return reversed ? entries.reversed() : entries
+        case .title: return order(nil as ((LibraryEntry) -> String?)?)
+        case .watched:
+            // your reviews count too, since history titles have no checked off episodes
+            return order { e in
+                ([byId[e.id]?.watchedOn, self.lastWatchedDays[e.id], e.note?.finishedOn] + e.reviews.map(\.finishedOn))
+                    .compactMap { $0 }.max()
+            }
+        case .added: return order { byId[$0.id]?.addedOn }
+        case .released: return order { byId[$0.id]?.latestRelease(today: day) }
+        case .rating: return order { $0.rating }
         }
     }
 

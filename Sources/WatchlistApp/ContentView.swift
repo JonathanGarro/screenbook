@@ -772,15 +772,5 @@ struct ToWatchList: View {
         return reversed ? out.reversed() : out
     }
 
-    /// a movie's release date where it has arrived, or a show's latest aired episode
-    private func released(_ t: Title) -> String {
-        switch t.mediaType {
-        case .movie:
-            let day = model.today
-            return [t.regionReleaseDate, t.digitalReleaseDate].compactMap { $0 }.filter { $0 <= day }.min()
-                ?? t.regionReleaseDate ?? ""
-        case .tv:
-            return t.lastAiredDate ?? ""
-        }
-    }
+    private func released(_ t: Title) -> String { t.latestRelease(today: model.today) ?? "" }
 }

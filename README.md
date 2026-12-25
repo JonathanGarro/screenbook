@@ -1,6 +1,6 @@
 # Screenbook
 
-A Mac app for everything you watch. It tracks movies and TV shows you care about (release dates for your region, new episodes, a 30-day calendar, what you can watch now), keeps a library of everything you have seen, and lets you write reviews that live in your Obsidian vault as plain markdown notes. It is a native SwiftUI app with a small command line tool, plus an iPhone companion for checking off episodes and adding titles on the go. Your data lives in one SQLite file and your vault, and syncs between your devices through your own iCloud account.
+A Mac app for everything you watch. It tracks movies and TV shows you care about (release dates for your region, new episodes, a 30-day calendar, what you can watch now), keeps a library of everything you have seen, and lets you write reviews that live in your Obsidian vault as plain markdown notes. It is a native SwiftUI app with a small command line tool, plus an iPhone companion for checking off episodes, adding titles, and writing reviews on the go. Your data lives in one SQLite file and your vault, and syncs between your devices through your own iCloud account.
 
 **Website:** https://screenbook.app · **Download:** [Screenbook.dmg](https://github.com/JonathanGarro/screenbook/releases/latest/download/Screenbook.dmg) (signed and notarized, updates itself)
 
@@ -20,7 +20,7 @@ Features:
 - Write reviews (movies, or TV by season) and send them to Obsidian as notes
 - Markdown digest and CSV export
 - A `screenbook` CLI that shares the same database
-- An iPhone app: What's New, To Watch, your library, episode checkmarks, and adding titles
+- An iPhone app: What's New, To Watch, your library, episode checkmarks, adding titles, and writing reviews
 - iCloud sync between your Mac and iPhone, including your TMDB key (end-to-end encrypted)
 
 You need your own free TMDB API key. None is included in this repository.
@@ -56,7 +56,7 @@ The key is never stored in source. The app and CLI read `TMDB_API_KEY` from the 
 
 - **Sidebar**: What's New, To Watch (everything you can watch now: shows with unwatched aired episodes and released movies you have not seen), Library, Reviews, Insights. Adding a title selects it, switching to the Library view it belongs in if needed.
 - **What's New**: the list shows the last 30 days (movies released, titles that arrived on your streaming services, and shows with new episodes) and a date-by-date **Coming Up** list; the main area is a calendar of the next 30 days with every TV episode (from the season's episode list, not only the next one) and movie release (in theaters or digital). Click an entry to open the title; the calendar button in the toolbar returns. Stopped titles, watched movies, and shows marked all episodes out are left off.
-- **Library**: every watchlist title plus everything you have reviewed in Obsidian, one row per movie or show. Filter by **Type** (All, Movies, TV) and **Status** (All, Waiting, Watched, Stopped), and search by title (a search covers every status). What you can watch now has its own **To Watch** item in the sidebar, so Library does not repeat it as a filter; it still appears under All. **Waiting** is shows you are caught up on and movies not out yet, soonest first; **Stopped** is paused titles; Watched holds movies you watched, shows that ended with nothing left, and your whole review history. A title known only from reviews opens a lighter page with its poster, details, your reviews (Edit Review, Open in Obsidian), and **Add to Watchlist**, which adds it back with the reviewed seasons marked watched. History titles are not checked for new releases, so checks stay fast. Notes in your movie and TV folders that are not linked to a TMDB title yet also appear (marked "not linked") so search finds them; open one and choose **Link to TMDB...** to pick the title (search by name, or paste an IMDb link or ID when TMDB spells the title differently), optionally renaming the note, which adds its `watchlist_id`.
+- **Library**: every watchlist title plus everything you have reviewed in Obsidian, one row per movie or show. Filter by **Type** (All, Movies, TV) and **Status** (All, Waiting, Watched, Stopped), and search by title (a search covers every status). **Sort** orders it by title, date watched, date added, release date, or your rating, with **Reverse Order** for each; titles without that date or rating come last either way. **Automatic** is the order that suits each status. What you can watch now has its own **To Watch** item in the sidebar, so Library does not repeat it as a filter; it still appears under All. **Waiting** is shows you are caught up on and movies not out yet, soonest first unless you pick a sort; **Stopped** is paused titles; Watched holds movies you watched, shows that ended with nothing left, and your whole review history. A title known only from reviews opens a lighter page with its poster, details, your reviews (Edit Review, Open in Obsidian), and **Add to Watchlist**, which adds it back with the reviewed seasons marked watched. History titles are not checked for new releases, so checks stay fast. Notes in your movie and TV folders that are not linked to a TMDB title yet also appear (marked "not linked") so search finds them; open one and choose **Link to TMDB...** to pick the title (search by name, or paste an IMDb link or ID when TMDB spells the title differently), optionally renaming the note, which adds its `watchlist_id`.
 - **Add (Cmd+N)**: search TMDB, pick a result, add it. For shows, tick "I'm caught up" to mark every aired episode watched so only future episodes count as new.
 - **Check on open**: the app runs a check each time it opens (turn off in Settings, Checking). Details are cached for an hour, so reopening often is cheap.
 - **Menu bar count**: a TV icon in the menu bar shows the total number of unwatched aired episodes. Click it for a per-show list (pick one to open it), Check Now, and Open Screenbook. While it is on, closing the window keeps the app running; Cmd+Q quits. Turn it off in Settings, Checking.
@@ -71,13 +71,14 @@ The key is never stored in source. The app and CLI read `TMDB_API_KEY` from the 
 
 ## iPhone app
 
-The iPhone app is a companion to the Mac app: it covers watching, not writing. Reviews, Obsidian, Insights, and the CLI stay on the Mac.
+The iPhone app is a companion to the Mac app: it covers watching and writing reviews. Obsidian itself, Insights, and the CLI stay on the Mac.
 
 - **What's New**: shows with unwatched episodes that aired in the last 30 days, the most recently aired first, and a **Coming Up** list for the next 60 days. The tab badge counts shows with something new. Pull down to check TMDB.
 - **To Watch**: the same list as on the Mac, filtered by All, TV, or Movies.
-- **Library**: every title, with search and a filter menu for status (To Watch, Waiting, Watched, Stopped) and type.
+- **Library**: every title, with search and a filter menu for status (To Watch, Waiting, Watched, Stopped) and type, and a sort menu: title, date watched, date added, or release date, each with **Reverse Order**.
 - **Add** (the search tab): search TMDB and add a title. For a show, pick **Start from the Beginning** or **I'm Caught Up**.
 - **Title page**: for a show, pick a season and tap episodes to check them off; touch and hold one for **Mark Watched Up to Here**. The ellipsis menu marks a whole season and toggles **All Episodes Are Out**. Movies get a Watched switch. Every title has Stop Watching and Remove.
+- **Reviews**: **Write Review** on a movie, or **Write Season 1 Review** at the top of a season's episodes. Give it stars, a date, and text, then **Send**. It goes to your Mac through iCloud, and Screenbook there writes the note, with the same properties, genres, and ratings as a review written on the Mac. Until the Mac app is running, the review shows **Waiting for your Mac**; then it shows **In Obsidian**. If you already have a different review of it, or edited the note in Obsidian since, nothing is replaced until you choose **Replace It with This One** on the phone. Reviews written on the Mac do not show on the phone.
 - **Settings** (the gear on What's New): your TMDB key, iCloud sync status with **Sync Now**, and **Check TMDB Now**.
 
 The app opens to the first season you have not finished and checks TMDB when it comes to the front if it has been more than three hours. It needs iOS 18 or later. It is not on the App Store or TestFlight yet; see [Building the iPhone app](#building-the-iphone-app) to install it from source.
@@ -90,11 +91,12 @@ What syncs:
 
 - Your watchlist: which titles you track, when you added them, watched dates for movies, stopped titles, and the all episodes out setting.
 - Watched episodes.
+- Reviews written on the iPhone, and whether the Mac has put them in Obsidian.
 - Your TMDB key, in an end-to-end encrypted field, so a new device works without pasting it. Save a different key on any device and it reaches the others.
 
 What does not:
 
-- Reviews and anything Obsidian. They stay on the Mac.
+- Reviews written on the Mac, and your vault.
 - TMDB details (episodes, posters, overviews, air dates). Each device fetches its own, using the synced key.
 - Which episodes and releases were already announced, so each device notifies on its own schedule.
 
@@ -272,7 +274,7 @@ outputs/
   watchlist.csv     written by export
 ```
 
-The iPhone app keeps the same files (without reviews) in its own Application Support folder.
+The iPhone app keeps the same files (with only the reviews written on it) in its own Application Support folder.
 
 A GUI app has no meaningful working directory, so the relative paths from the original spec (`watchlist.db`, `outputs/digest.md`) are relative to this folder instead.
 
@@ -284,11 +286,12 @@ Open `watchlist.db` in any SQLite client.
 - `watched_episodes`: `tmdb_id`, `season`, `episode`, `watched_on`.
 - `seasons`: `tmdb_id`, `season_number`, `episode_count`, `air_date`, `name`. Copied from the series details call; used to work out which episodes have aired.
 - `reviews`: `tmdb_id`, `media_type`, `season` (0 for movies), `note_title`, `rating`, `finished_on`, `body`, `rewatch`, `connected_to`, `series_index`, `exported_at`, `export_path`, `updated_at`, `local_edits` (saved in Screenbook since the last send), `tag_edits` (genre and theme choices not sent yet, as JSON).
+- `phone_reviews`: reviews written on the iPhone, on both devices: `tmdb_id`, `media_type`, `season`, `title_name`, `note_title`, `rating`, `finished_on`, `body`, `rewatch`, `state` (draft, waiting, sent, exists, failed), `message`, `version` (when it was sent), `base` (fingerprints of the versions sent before), `replace_note`, `queued_at`.
 - `api_cache`: `cache_key` (path plus sorted query, never the key), `body` (raw JSON), `fetched_at`.
 - `streaming_seen`: `tmdb_id`, `media_type`, `provider_id`, `announced_on`, `provider_name`. Which of your services each title was on at the last look, so arrivals are announced once (provider 0 marks a title that has been looked up); announced arrivals keep their day and service for What's New. Kept per device, not synced.
 - `chats`: saved Ask Claude conversations: `id`, `title`, `renamed` (named by you, so the automatic name never replaces it), `system` (the profile prompt the chat started with), `messages` (the API conversation as JSON), `items` (the bubbles on screen), `created_at`, `updated_at`. Kept per device, not synced.
 - `meta`: `last_check` timestamp and `last_report` (the last check result as JSON), plus sync bookkeeping: `sync_state` (the CloudKit engine's saved state), `sync_env` (Development or Production), `sync_seeded`, and `sync_key` (a hash of the last synced TMDB key, never the key).
-- `sync_outbox`: local changes waiting to go to iCloud, one row per record (`record_name`, `is_delete`, `changed_at`). Database triggers fill it whenever a title or watched episode changes.
+- `sync_outbox`: local changes waiting to go to iCloud, one row per record (`record_name`, `is_delete`, `changed_at`). Database triggers fill it whenever a title, watched episode, or iPhone review changes.
 - `sync_system_fields`: CloudKit's bookkeeping for each record, so saves update the existing record instead of conflicting.
 
 ## Data source notes
@@ -429,6 +432,7 @@ Sources/WatchlistCore/        shared logic
   WatchlistService.swift      add, remove, check, watch, release date and episode logic
   Digest.swift                markdown digest, text tables, csv, attribution
   Reviews.swift               review drafts, obsidian note format and export, omdb
+  PhoneReviews.swift          reviews written on the iphone and put in the vault by the mac
   Import.swift                importing existing obsidian review notes
   Sync.swift                  pulling obsidian edits back into reviews
   Series.swift                series index from tmdb collections
@@ -456,7 +460,7 @@ xcodebuild -project ScreenbookApps.xcodeproj -scheme ScreenbookProvisioning \
     -allowProvisioningUpdates -allowProvisioningDeviceRegistration build
 ```
 
-`build_app.sh` then finds the profile, embeds it, and signs the app with the iCloud entitlements. It prints whether sync is on. Builds signed for development use CloudKit's Development environment and releases use Production, which keep separate data. Before the first release with sync, deploy the schema in the CloudKit Console (Deploy Schema Changes), or released apps cannot save.
+`build_app.sh` then finds the profile, embeds it, and signs the app with the iCloud entitlements. It prints whether sync is on. Builds signed for development use CloudKit's Development environment and releases use Production, which keep separate data. Before the first release with sync, deploy the schema in the CloudKit Console (Deploy Schema Changes), or released apps cannot save. The same goes for each new record type; iPhone reviews added `Review`.
 
 ### Building the iPhone app
 

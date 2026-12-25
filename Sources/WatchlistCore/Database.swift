@@ -166,6 +166,7 @@ public final class Database: @unchecked Sendable {
             try exec("alter table titles add column all_available integer not null default 0;")
         }
         try exec(syncSchemaSQL)
+        try exec(phoneReviewSchemaSQL)
         try exec(streamingSchemaSQL)
         try migrateStreaming()
         try exec(chatSchemaSQL)
@@ -446,6 +447,15 @@ extension Database {
     public func lastWatchedDay(tmdbId: Int, season: Int) throws -> String? {
         try query("select max(watched_on) as d from watched_episodes where tmdb_id = ? and season = ?",
                   [.of(tmdbId), .of(season)]).first?.string("d")
+    }
+
+    /// the latest day an episode of each show was checked off, by title id
+    public func lastWatchedDays() throws -> [String: String] {
+        var out: [String: String] = [:]
+        for r in try query("select tmdb_id, max(watched_on) as d from watched_episodes group by tmdb_id") {
+            if let id = r.int("tmdb_id"), let d = r.string("d") { out["tv-\(id)"] = d }
+        }
+        return out
     }
 
     static func review(from r: Row) -> Review {

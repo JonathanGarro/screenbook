@@ -311,16 +311,7 @@ struct ToWatchView: View {
         return reversed ? out.reversed() : out
     }
 
-    /// a movie's release date where it has arrived, or a show's latest aired episode
-    private func released(_ t: Title) -> String {
-        switch t.mediaType {
-        case .movie:
-            return [t.regionReleaseDate, t.digitalReleaseDate].compactMap { $0 }.filter { $0 <= model.today }.min()
-                ?? t.regionReleaseDate ?? ""
-        case .tv:
-            return t.lastAiredDate ?? ""
-        }
-    }
+    private func released(_ t: Title) -> String { t.latestRelease(today: model.today) ?? "" }
 }
 
 /// how to watch is ordered, the same choices as on the mac
@@ -349,9 +340,11 @@ struct LibraryView: View {
     @State private var status: PhoneStatus = .all
     @State private var type: MediaType?
     @State private var search = ""
+    @AppStorage("librarySort") private var sort: LibrarySort = .title
+    @AppStorage("libraryReversed") private var reversed = false
 
     var body: some View {
-        let items = model.library(status, type: type, search: search)
+        let items = model.library(status, type: type, search: search, sort: sort, reversed: reversed)
         List {
             if !model.hasKey { NeedsKeyNote() }
             if items.isEmpty {
@@ -367,6 +360,16 @@ struct LibraryView: View {
         .navigationDestination(for: String.self) { id in TitleScreen(id: id) }
         .searchable(text: $search, prompt: "Filter")
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Picker("Sort By", selection: $sort) {
+                        ForEach([LibrarySort.title, .watched, .added, .released]) { Text($0.rawValue).tag($0) }
+                    }
+                    Toggle("Reverse Order", isOn: $reversed)
+                } label: {
+                    Label("Sort", systemImage: "arrow.up.arrow.down")
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Picker("Status", selection: $status) {
@@ -387,7 +390,16 @@ struct LibraryView: View {
 
     private func detail(_ t: Title) -> String {
         let kind = t.mediaType == .tv ? "TV" : "Movie"
-        return [kind, t.year.map(String.init), model.status(t).rawValue].compactMap { $0 }.joined(separator: " · ")
+        // sorted by a date, the row shows that date
+        var last = model.status(t).rawValue
+        if let d = model.sortDate(t, sort).map(Dates.short) {
+            switch sort {
+            case .watched: last = "Watched \(d)"
+            case .added: last = "Added \(d)"
+            default: last = d
+            }
+        }
+        return [kind, t.year.map(String.init), last].compactMap { $0 }.joined(separator: " · ")
     }
 }
 
@@ -449,11 +461,17 @@ struct Poster: View {
 }
 
 enum Dates {
+    static func date(_ day: String?) -> Date? {
+        guard let day else { return nil }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f.date(from: day)
+    }
+
     /// "Mar 4" this year, "Mar 4, 2027" otherwise
     static func short(_ day: String) -> String {
-        let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd"
-        guard let d = f.date(from: day) else { return day }
+        guard let d = date(day) else { return day }
         let sameYear = Calendar.current.isDate(d, equalTo: Date(), toGranularity: .year)
         return d.formatted(sameYear ? .dateTime.month(.abbreviated).day() : .dateTime.month(.abbreviated).day().year())
     }

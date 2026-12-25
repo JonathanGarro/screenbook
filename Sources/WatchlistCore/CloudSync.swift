@@ -283,6 +283,25 @@ public final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
             r["episode"] = ep.episode
             r["watchedOn"] = ep.watchedOn
             return r
+        case .review(let tmdbId, let type, let season):
+            guard let v = try? db.phoneReview(tmdbId, type, season), v.state != .draft else { return nil }
+            let r = blankRecord(id, type: "Review")
+            r["tmdbId"] = v.tmdbId
+            r["mediaType"] = v.mediaType.rawValue
+            r["season"] = v.season
+            r["titleName"] = v.titleName
+            r["noteTitle"] = v.noteTitle
+            r["rating"] = v.rating
+            r["finishedOn"] = v.finishedOn
+            r["body"] = v.body
+            r["rewatch"] = v.rewatch ? 1 : 0
+            r["base"] = v.base.joined(separator: ",")
+            r["replace"] = v.replace ? 1 : 0
+            r["version"] = v.version
+            r["state"] = v.state.rawValue
+            r["message"] = v.message
+            r["modifiedAt"] = (try? db.outboxEntry(id.recordName))?.changedAt ?? SyncName.seedTime
+            return r
         case nil:
             return nil
         }
@@ -301,6 +320,18 @@ public final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
         case "WatchedEpisode":
             guard let id = r["tmdbId"] as? Int, let s = r["season"] as? Int, let e = r["episode"] as? Int else { return nil }
             return .episode(SyncEpisode(tmdbId: id, season: s, episode: e, watchedOn: r["watchedOn"] as? String))
+        case "Review":
+            guard let id = r["tmdbId"] as? Int, let type = (r["mediaType"] as? String).flatMap(MediaType.init(rawValue:)),
+                  let season = r["season"] as? Int, let state = (r["state"] as? String).flatMap(PhoneReview.State.init(rawValue:))
+            else { return nil }
+            return .review(PhoneReview(
+                tmdbId: id, mediaType: type, season: season, titleName: r["titleName"] as? String ?? "",
+                noteTitle: r["noteTitle"] as? String ?? "", rating: r["rating"] as? Double,
+                finishedOn: r["finishedOn"] as? String, body: r["body"] as? String ?? "",
+                rewatch: (r["rewatch"] as? Int ?? 0) != 0,
+                base: (r["base"] as? String ?? "").split(separator: ",").map(String.init),
+                replace: (r["replace"] as? Int ?? 0) != 0, version: r["version"] as? String ?? "",
+                state: state, message: r["message"] as? String))
         default:
             return nil
         }
@@ -385,6 +416,14 @@ public final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
                     } else if case .title(let remote)? = Self.change(from: server),
                        let local = try? db.outboxEntry(id.recordName), local.changedAt > remote.modifiedAt {
                         retry.append(.saveRecord(id))
+                    } else if case .review(let remote)? = Self.change(from: server) {
+                        // applying it decides which side wins, and leaves ours in the outbox when it does
+                        _ = try? db.applyRemote([.review(remote)], today: today())
+                        if (try? db.outboxEntry(id.recordName)) != nil {
+                            retry.append(.saveRecord(id))
+                        } else {
+                            onRemoteChange?([])
+                        }
                     } else if let c = Self.change(from: server) {
                         _ = try? db.applyRemote([c], today: today())
                         try? db.clearOutbox(id.recordName)

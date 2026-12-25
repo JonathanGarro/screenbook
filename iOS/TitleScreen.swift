@@ -23,6 +23,7 @@ struct TitleScreen: View {
                         if let d = t.watchedOn {
                             LabeledContent("Watched on", value: Dates.short(d))
                         }
+                        ReviewRow(title: t, season: 0)
                     }
                 }
                 Section {
@@ -172,6 +173,7 @@ struct EpisodesSection: View {
         let seasons = model.seasons(title).filter { $0.seasonNumber > 0 && $0.episodeCount > 0 }
         let seen = model.watched[title.id] ?? []
         Section {
+            if let n = season, n > 0 { ReviewRow(title: title, season: n).id(n) }
             if loading && episodes.isEmpty {
                 ProgressView().frame(maxWidth: .infinity)
             }
