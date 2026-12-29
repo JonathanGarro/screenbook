@@ -217,11 +217,12 @@ final class AppModel {
         // pushes from icloud normally bring other devices' changes; a fetch every five minutes is the fallback.
         Task { @MainActor [weak self] in
             await self?.deliverPhoneReviews()
+            self?.pushLocalChanges()
             var minute = 0
             while let self, let cloud = self.cloud {
                 try? await Task.sleep(for: .seconds(60))
                 minute += 1
-                cloud.pushLocalChanges()
+                self.pushLocalChanges()
                 if minute % 5 == 0 {
                     await cloud.fetchNow()
                     await self.deliverPhoneReviews()
@@ -254,13 +255,20 @@ final class AppModel {
         } while deliverAgain
     }
 
+    /// hands local changes to icloud, with this mac's reviews for the iphone
+    private func pushLocalChanges() {
+        guard let cloud else { return }
+        _ = try? service?.publishReviews()
+        cloud.pushLocalChanges()
+    }
+
     func syncNow() {
         guard let cloud else { return }
         Task { await cloud.syncNow() }
     }
 
     func reload() {
-        defer { cloud?.pushLocalChanges() }
+        defer { pushLocalChanges() }
         guard let service else { return }
         do {
             titles = try service.titles()

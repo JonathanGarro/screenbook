@@ -100,9 +100,10 @@ struct ReviewSheet: View {
                 } footer: {
                     Text("Your Mac adds this to Obsidian as \(review.noteTitle) the next time Screenbook is running there.")
                 }
-                if original != nil {
+                // a review in obsidian is removed on the mac, which would send it here again otherwise
+                if let original, original.state != .sent {
                     Section {
-                        Button(original?.version.isEmpty == true ? "Delete Draft" : "Remove from iPhone", role: .destructive) {
+                        Button(original.state == .draft ? "Delete Draft" : "Discard This Version", role: .destructive) {
                             confirmDelete = true
                         }
                     }
@@ -133,14 +134,14 @@ struct ReviewSheet: View {
             } message: {
                 Text("Its rating, date and text are replaced with what you wrote here.")
             }
-            .confirmationDialog("Remove this review?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                Button("Remove", role: .destructive) {
+            .confirmationDialog("Discard what you wrote?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Discard", role: .destructive) {
                     model.deleteReview(review)
                     dismiss()
                 }
             } message: {
                 Text(original?.version.isEmpty == true ? "The draft will be lost."
-                     : "This removes it from your iPhone. A note already in Obsidian stays.")
+                     : "If you have a review of this in Obsidian, it stays and shows here again after your Mac syncs.")
             }
         }
         .interactiveDismissDisabled(changed)

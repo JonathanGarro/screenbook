@@ -204,6 +204,95 @@ struct PhoneReviewTests {
         #expect(try phone.db.outboxEntry(r.recordName) == nil)
     }
 
+    // reviews written on the mac
+
+    func writeOnMac(_ mac: WatchlistService, _ body: String) async throws {
+        var r = try mac.review(for: try mac.resolve(100, .movie))
+        r.body = body
+        _ = try await mac.sendReview(r, overwrite: true, vault: vault)
+    }
+
+    @Test func aMacReviewCanBeEditedOnThePhone() async throws {
+        let phone = try await device(), mac = try await device()
+        try await writeOnMac(mac, "From the mac.")
+        #expect(try mac.publishReviews())
+        try sync(mac, phone)
+        #expect(try phone.db.phoneReview(100, .movie, 0)?.body == "From the mac.")
+        #expect(try state(phone) == .sent)
+        // nothing changed, so nothing is sent again
+        #expect(try !mac.publishReviews())
+        #expect(try mac.db.outboxEntry("review-movie-100-0") == nil)
+
+        try write(phone, "Edited on the phone.")
+        try sync(phone, mac)
+        #expect(try !mac.publishReviews())
+        try await mac.deliverPhoneReviews(vault: vault)
+        #expect(try state(mac) == .sent)
+        #expect(try note().contains("Edited on the phone."))
+        #expect(try !mac.publishReviews())
+        try sync(mac, phone)
+
+        // and back again
+        try await writeOnMac(mac, "Edited on the mac.")
+        #expect(try mac.publishReviews())
+        try sync(mac, phone)
+        #expect(try phone.db.phoneReview(100, .movie, 0)?.body == "Edited on the mac.")
+    }
+
+    @Test func unsentMacEditsStayOnTheMac() async throws {
+        let mac = try await device()
+        var r = try mac.review(for: try mac.resolve(100, .movie))
+        r.body = "Draft."
+        try mac.saveReview(r)
+        #expect(try !mac.publishReviews())
+        r = try await mac.sendReview(r, vault: vault).review
+        try mac.publishReviews()
+        r.body = "Not sent yet."
+        try mac.saveReview(r, markEdited: true)
+        #expect(try !mac.publishReviews())
+        #expect(try mac.db.phoneReview(100, .movie, 0)?.body == "Draft.")
+    }
+
+    @Test func textSentWhileTheMacPublishedIsNotLost() async throws {
+        let phone = try await device(), mac = try await device()
+        try write(phone, "Written on the phone.")
+        clock.set("2026-03-11")
+        try await writeOnMac(mac, "Written on the mac.")
+        try mac.publishReviews()
+        try sync(mac, phone)
+        #expect(try phone.db.phoneReview(100, .movie, 0)?.body == "Written on the phone.")
+        #expect(try state(phone) == .waiting)
+        try sync(phone, mac)
+        try await mac.deliverPhoneReviews(vault: vault)
+        #expect(try state(mac) == .exists)
+        #expect(try note().contains("Written on the mac."))
+        // the mac leaves the question open rather than publishing over it
+        #expect(try !mac.publishReviews())
+        try sync(mac, phone)
+        #expect(try state(phone) == .exists)
+        #expect(try phone.db.phoneReview(100, .movie, 0)?.body == "Written on the phone.")
+
+        // discarding it on the phone brings the mac's review back
+        try phone.db.deletePhoneReview(try #require(try phone.db.phoneReview(100, .movie, 0)))
+        try sync(phone, mac)
+        #expect(try mac.publishReviews())
+        try sync(mac, phone)
+        #expect(try phone.db.phoneReview(100, .movie, 0)?.body == "Written on the mac.")
+    }
+
+    @Test func aReviewRemovedOnTheMacLeavesThePhone() async throws {
+        let phone = try await device(), mac = try await device()
+        try await writeOnMac(mac, "From the mac.")
+        try mac.publishReviews()
+        try sync(mac, phone)
+        // a mac without the review never removes it for the others
+        #expect(try !phone.publishReviews())
+        try mac.deleteReview(try #require(try mac.db.review(tmdbId: 100, mediaType: .movie, season: 0)))
+        #expect(try mac.publishReviews())
+        try sync(mac, phone)
+        #expect(try state(phone) == nil)
+    }
+
     @Test func recordNames() {
         #expect(SyncName.parse("review-movie-603-0") == .review(603, .movie, 0))
         #expect(SyncName.parse(SyncName.review(1396, .tv, 2)) == .review(1396, .tv, 2))

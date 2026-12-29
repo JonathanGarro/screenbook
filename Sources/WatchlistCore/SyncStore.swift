@@ -2,7 +2,7 @@ import Foundation
 
 // icloud sync, local side.
 // only what you decided is synced: which titles you track, their watched, stopped and all episodes out
-// state, which episodes you watched, and reviews written on the iphone (PhoneReviews.swift). everything else (posters, air dates, seasons, providers) each
+// state, which episodes you watched, and reviews (PhoneReviews.swift). everything else (posters, air dates, seasons, providers) each
 // device fetches from tmdb itself. triggers record every change in sync_outbox, whichever code path or
 // process made it, and CloudSync sends the outbox to the private icloud database.
 
