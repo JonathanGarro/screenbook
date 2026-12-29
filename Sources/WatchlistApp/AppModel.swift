@@ -147,7 +147,8 @@ final class AppModel {
     var libraryType: LibraryType = .all
     /// type filter for the to watch list
     var toWatchType: LibraryType = .all
-    var libraryStatus: LibraryStatus = .all
+    /// opens on what you have watched; to watch and waiting titles are under all
+    var libraryStatus: LibraryStatus = .watched
     var librarySearch = ""
     /// posters and details for history titles, filled lazily as rows appear
     var summaries: [String: TitleSummary] = [:]
@@ -356,15 +357,11 @@ final class AppModel {
         let type = type ?? libraryType
         let status = status ?? libraryStatus
         let q = (search ?? librarySearch).trimmingCharacters(in: .whitespaces)
-        // a search looks across every status, so a title is found wherever it lives
         let entries = libraryEntries.filter { e in
             (type == .all || (type == .movies) == (e.mediaType == .movie))
-                && (!q.isEmpty || status == .all || e.status == status)
+                && (status == .all || e.status == status)
                 && (q.isEmpty || e.name.localizedCaseInsensitiveContains(q)
                     || e.reviews.contains { $0.noteTitle.localizedCaseInsensitiveContains(q) })
-        }
-        if !q.isEmpty {
-            return entries.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         }
         switch status {
         case .waiting:

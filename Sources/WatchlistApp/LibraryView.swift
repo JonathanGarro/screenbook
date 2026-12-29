@@ -10,6 +10,7 @@ struct LibraryList: View {
 
     var body: some View {
         @Bindable var model = model
+        let searching = !model.librarySearch.trimmingCharacters(in: .whitespaces).isEmpty
         let entries = model.sortedLibrary(model.filteredLibrary(), by: sort, reversed: reversed)
         VStack(spacing: 0) {
             VStack(spacing: 8) {
@@ -36,12 +37,15 @@ struct LibraryList: View {
                     Label("Nothing Here", systemImage: "books.vertical")
                 } description: {
                     Text(emptyText)
+                } actions: {
+                    // the search only looks in the chosen status, so offer the rest when the title is there
+                    if searching, model.libraryStatus != .all, !model.filteredLibrary(status: .all).isEmpty {
+                        Button("Search All Statuses") { model.libraryStatus = .all }
+                    }
                 }
                 .frame(maxHeight: .infinity)
             } else {
-                Text(model.librarySearch.trimmingCharacters(in: .whitespaces).isEmpty
-                     ? "\(entries.count) \(entries.count == 1 ? "title" : "titles")"
-                     : "Searching all of your library: \(entries.count) found")
+                Text(searching ? "\(entries.count) found" : "\(entries.count) \(entries.count == 1 ? "title" : "titles")")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -50,7 +54,7 @@ struct LibraryList: View {
                     .padding(.bottom, 4)
                 RowStack(ids: entries.map(\.id), selection: $model.selectedTitleID) {
                     ForEach(entries) { e in
-                        LibraryRow(entry: e, showStatus: !model.librarySearch.trimmingCharacters(in: .whitespaces).isEmpty)
+                        LibraryRow(entry: e, showStatus: searching && model.libraryStatus == .all)
                             .selectableRow(e.id, selection: $model.selectedTitleID)
                             .contextMenu { menu(e) }
                     }
@@ -108,7 +112,10 @@ struct LibraryList: View {
     }
 
     private var emptyText: String {
-        if !model.librarySearch.isEmpty { return "No titles match your search." }
+        if !model.librarySearch.trimmingCharacters(in: .whitespaces).isEmpty {
+            return model.libraryStatus == .all ? "No titles match your search."
+                : "No titles under \(model.libraryStatus.rawValue) match your search."
+        }
         switch model.libraryStatus {
         case .toWatch: return "Nothing to watch right now. Shows you are caught up on and movies not out yet are under Waiting."
         case .waiting: return "Shows you are caught up on and movies that are not out yet appear here, with their next date."
