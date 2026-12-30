@@ -153,6 +153,8 @@ final class AppModel {
     /// posters and details for history titles, filled lazily as rows appear
     var summaries: [String: TitleSummary] = [:]
     private var summaryRequests = Set<String>()
+    /// tmdb's names for history titles, by library id. the notes' own names cannot hold a colon.
+    private var historyNames: [String: String] = [:]
     var selectedTitleID: String?
     var isChecking = false
     var progressText = ""
@@ -353,8 +355,9 @@ final class AppModel {
         }
         for (id, rs) in reviewsById where byId[id] == nil {
             let first = rs.min { $0.season < $1.season }!
-            let name = first.mediaType == .tv ? NoteImport.splitSeason(first.noteTitle).show : first.noteTitle
-            byId[id] = LibraryEntry(id: id, tmdbId: first.tmdbId, mediaType: first.mediaType, name: name, status: .watched,
+            if historyNames[id] == nil { historyNames[id] = try? service?.db.cachedName(first.mediaType, first.tmdbId) }
+            let noteName = first.mediaType == .tv ? NoteImport.splitSeason(first.noteTitle).show : first.noteTitle
+            byId[id] = LibraryEntry(id: id, tmdbId: first.tmdbId, mediaType: first.mediaType, name: historyNames[id] ?? noteName, status: .watched,
                                     onWatchlist: false, finishedOn: rs.compactMap(\.finishedOn).max(), stoppedOn: nil, reviews: rs)
         }
         return Array(byId.values)
@@ -368,8 +371,8 @@ final class AppModel {
         let entries = libraryEntries.filter { e in
             (type == .all || (type == .movies) == (e.mediaType == .movie))
                 && (status == .all || e.status == status)
-                && (q.isEmpty || e.name.localizedCaseInsensitiveContains(q)
-                    || e.reviews.contains { $0.noteTitle.localizedCaseInsensitiveContains(q) })
+                && (q.isEmpty || LibrarySearch.matches(q, e.name)
+                    || e.reviews.contains { LibrarySearch.matches(q, $0.noteTitle) })
         }
         switch status {
         case .waiting:
@@ -477,7 +480,12 @@ final class AppModel {
         guard summaries[e.id] == nil, !summaryRequests.contains(e.id), let service else { return }
         summaryRequests.insert(e.id)
         Task {
-            if let s = try? await service.summary(e.mediaType, e.tmdbId) { summaries[e.id] = s }
+            guard let s = try? await service.summary(e.mediaType, e.tmdbId) else { return }
+            summaries[e.id] = s
+            if historyNames[e.id] != s.name {
+                historyNames[e.id] = s.name
+                libraryEntries = buildLibrary()
+            }
         }
     }
 

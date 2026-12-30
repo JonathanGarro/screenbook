@@ -317,3 +317,29 @@ struct LibrarySortTests {
         #expect(names({ $0.date }, true) == ["Alpha", "Ace", "Beta", "Cat", "Zed"])
     }
 }
+
+@Suite("library names")
+struct LibraryNameTests {
+    @Test func colonsAndDashesFindEachOther() {
+        #expect(LibrarySearch.matches("dune: part two", "Dune - Part Two"))
+        #expect(LibrarySearch.matches("dune - part two", "Dune: Part Two"))
+        #expect(LibrarySearch.matches("spider man", "Spider-Man: No Way Home"))
+        #expect(!LibrarySearch.matches("dune: part one", "Dune: Part Two"))
+        // punctuation alone does not match everything
+        #expect(!LibrarySearch.matches("-", "Heat"))
+    }
+
+    @Test func namesComeFromSavedDetails() async throws {
+        let mock = MockTransport()
+        mock.on("movie/100", Fixture.movie(release: "2026-03-06"))
+        let clock = Clock("2026-03-10")
+        let s = try makeService(mock, clock)
+        #expect(try s.db.cachedName(.movie, 100) == nil)
+        let summary = try await s.summary(.movie, 100)
+        #expect(summary.name == "Test Movie")
+        // still there once the details are too old to use for anything else
+        clock.set("2027-03-10")
+        #expect(try s.db.cachedName(.movie, 100) == "Test Movie")
+        #expect(try s.db.cachedName(.tv, 100) == nil)
+    }
+}

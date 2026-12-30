@@ -25,10 +25,28 @@ public enum LibrarySort: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+// library search
+
+public enum LibrarySearch {
+    /// true when the text contains the query, whether a subtitle is set off with a colon, as on tmdb, or a dash,
+    /// as in note names, which cannot hold a colon
+    public static func matches(_ query: String, _ text: String) -> Bool {
+        if text.localizedCaseInsensitiveContains(query) { return true }
+        let q = plain(query)
+        return !q.isEmpty && plain(text).localizedCaseInsensitiveContains(q)
+    }
+
+    private static func plain(_ s: String) -> String {
+        s.replacingOccurrences(of: ":", with: " ").replacingOccurrences(of: "-", with: " ")
+            .split(separator: " ").joined(separator: " ")
+    }
+}
+
 // library summaries
 
 /// display details for a title that is not on the watchlist, from cached tmdb details
 public struct TitleSummary: Sendable, Hashable {
+    public var name: String
     public var posterPath: String?
     public var year: Int?
     public var overview: String?
@@ -38,18 +56,34 @@ public struct TitleSummary: Sendable, Hashable {
     public var posterURL: URL? { posterPath.flatMap { URL(string: "https://image.tmdb.org/t/p/w185\($0)") } }
 }
 
+extension Database {
+    /// a movie's or show's name from details already fetched from tmdb, however old; nil when there are none
+    public func cachedName(_ type: MediaType, _ tmdbId: Int) throws -> String? {
+        let base = "\(type.rawValue)/\(tmdbId)"
+        let keys = type == .movie
+            ? [["append_to_response": "release_dates", "language": "en-US"], ["language": "en-US"]] : [["language": "en-US"]]
+        for query in keys {
+            guard let body = try cacheGet(TMDBClient.cacheKey(path: base, query: query))?.body,
+                  let json = try? JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any],
+                  let name = json[type == .movie ? "title" : "name"] as? String, !name.isEmpty else { continue }
+            return name
+        }
+        return nil
+    }
+}
+
 extension WatchlistService {
-    /// poster, year, overview, and genres for any movie or show, cached for 30 days
+    /// name, poster, year, overview, and genres for any movie or show, cached for 30 days
     public func summary(_ type: MediaType, _ tmdbId: Int) async throws -> TitleSummary {
         guard let client else { throw TMDBError.missingAPIKey }
         switch type {
         case .movie:
             let m = try await client.movie(tmdbId, ttl: CacheTTL.providers)
-            return TitleSummary(posterPath: m.posterPath, year: DateText.normalize(m.releaseDate).flatMap { Int($0.prefix(4)) },
+            return TitleSummary(name: m.title, posterPath: m.posterPath, year: DateText.normalize(m.releaseDate).flatMap { Int($0.prefix(4)) },
                                 overview: m.overview, genres: (m.genres ?? []).map(\.name), status: m.status)
         case .tv:
             let s = try await client.tv(tmdbId, ttl: CacheTTL.providers)
-            return TitleSummary(posterPath: s.posterPath, year: DateText.normalize(s.firstAirDate).flatMap { Int($0.prefix(4)) },
+            return TitleSummary(name: s.name, posterPath: s.posterPath, year: DateText.normalize(s.firstAirDate).flatMap { Int($0.prefix(4)) },
                                 overview: s.overview, genres: [], status: s.status)
         }
     }
