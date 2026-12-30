@@ -695,8 +695,7 @@ struct ToWatchList: View {
         }
         .padding(10)
         if items.isEmpty && !q.isEmpty {
-            ContentUnavailableView.search(text: q)
-                .frame(maxHeight: .infinity)
+            noMatches(q).frame(maxHeight: .infinity)
         } else {
             TitleList(items: items, detail: servicesFilterOn ? serviceDetail : nil)
         }
@@ -704,6 +703,31 @@ struct ToWatchList: View {
     }
 
     private var tab: LibraryType { model.toWatchType }
+
+    /// a search that found nothing here. when the services switch or the open tab is what hides a match, it says
+    /// so and offers to look through all of to watch.
+    @ViewBuilder
+    private func noMatches(_ q: String) -> some View {
+        let hidden = model.items(for: .unwatched).filter { $0.title.localizedCaseInsensitiveContains(q) }
+        let inTab = hidden.filter { tab == .all || (tab == .movies) == ($0.mediaType == .movie) }
+        if hidden.isEmpty {
+            ContentUnavailableView.search(text: q)
+        } else {
+            // a match in this tab can only be hidden by the switch; otherwise the match is in the other tab
+            let found = inTab.isEmpty ? hidden : inTab
+            ContentUnavailableView {
+                Label(inTab.isEmpty ? "Not in \(tab.rawValue)" : "Not on Your Services", systemImage: "magnifyingglass")
+            } description: {
+                Text(found.count == 1 ? "\(found[0].title) is in To Watch." : "\(found.count) matches are in To Watch.")
+            } actions: {
+                Button("Search All of To Watch") {
+                    if inTab.isEmpty { model.toWatchType = .all }
+                    // the switch stays on when it is not what hides the match
+                    if !found.contains(where: { model.onServices[$0.id] != nil }) { onlyServices = false }
+                }
+            }
+        }
+    }
 
     private var servicesFilterOn: Bool { onlyServices && !model.config.myServices.isEmpty }
 
